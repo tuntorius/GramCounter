@@ -1,0 +1,508 @@
+// =====================================================================
+// trips.js — Trips list, trip editor (inventory ⇄ packing list),
+// drag & drop reordering, and per-item trip controls.
+// =====================================================================
+
+import { db } from './db.js';
+import {
+  h, clear, toast, modal, confirm, navigate,
+  fmtGrams, fmtDateRange, tintClass, icon,
+} from './ui.js';
+import { draggable, dropzone, getDrag, rowUnderPointer, clearIndicators } from './dragdrop.js';
+import {
+  state as invState, loadInventory, renderTripInventoryPanel, openItemForm,
+} from './inventory.js';
+import { renderStats } from './stats.js';
+
+const tripState = { trip: null, tripItems: [] };
+let dropWired = false;
+
+// ---------------- Trips list view ----------------
+export async function renderTripsView() {
+  const list = document.getElementById('trips-list');
+  clear(list);
+  let trips = [];
+  try { trips = await db.getTrips(); } catch (e) { toast(e.message, 'err'); return; }
+
+  if (!trips.length) {
+    list.append(h('div', { class: 'empty-state' }, [
+      h('h3', {}, 'No trips yet'),
+      h('p', { class: 'muted' }, 'Create a trip, then drag gear from your inventory to plan your loadout.'),
+    ]));
+    return;
+  }
+
+  // fetch trip item counts/weights in parallel
+  const cards = await Promise.all(trips.map(async (t) => {
+    let items = [];
+    try { items = await db.getTripItems(t.id); } catch (_) {}
+    const total = items.reduce((s, ti) => s + (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0), 0);
+    const base = items.reduce((s, ti) => {
+      const w = (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0);
+      return (ti.item?.consumable || ti.worn) ? s : s + w;
+    }, 0);
+    const shareBtn = h('button', {
+      class: 'btn btn-ghost btn-sm trip-card-share',
+      title: 'Share trip', html: icon('share'),
+      onclick: (e) => { e.stopPropagation(); openShareModal(t); },
+    });
+    if (t.shared) shareBtn.classList.add('active');
+    return h('div', { class: 'trip-card', onclick: () => openTripEditor(t.id) }, [
+      h('div', { class: 'trip-card-top' }, [
+        h('div', { class: 'trip-card-name' }, t.name),
+        shareBtn,
+      ]),
+      h('div', { class: 'trip-card-dates' }, fmtDateRange(t.start_date, t.end_date)),
+      h('div', { class: 'trip-card-stats' }, [
+        h('span', { class: 'stat' }, [h('b', {}, String(items.length)), ' items']),
+        h('span', { class: 'stat' }, [h('b', {}, fmtGrams(total)), ' total']),
+        h('span', { class: 'stat' }, [h('b', {}, fmtGrams(base)), ' base']),
+      ]),
+    ]);
+  }));
+  list.append(...cards);
+}
+
+// ---------------- Trip create / edit modal ----------------
+export function openTripForm({ trip = null } = {}) {
+  const isEdit = !!trip;
+  const form = h('form', { autocomplete: 'off' });
+  form.append(
+    field('Trip name', h('input', { type: 'text', name: 'name', required: true, value: trip?.name || '', placeholder: 'e.g. Coast-to-coast tour', maxlength: 80 })),
+    h('div', { class: 'modal-row' }, [
+      field('Start date', h('input', { type: 'date', name: 'start_date', value: trip?.start_date || '' })),
+      field('End date', h('input', { type: 'date', name: 'end_date', value: trip?.end_date || '' })),
+    ]),
+  );
+  let m;
+  const submit = async ({ close }) => {
+    const fd = new FormData(form);
+    const name = (fd.get('name') || '').toString().trim();
+    if (!name) { toast('Trip name is required', 'warn'); return; }
+    const payload = {
+      name,
+      start_date: (fd.get('start_date') || '').toString() || null,
+      end_date: (fd.get('end_date') || '').toString() || null,
+    };
+    try {
+      const saved = isEdit ? await db.updateTrip(trip.id, payload) : await db.createTrip(payload);
+      close();
+      toast(isEdit ? 'Trip updated' : 'Trip created', 'ok');
+      if (isEdit && tripState.trip?.id === trip.id) {
+        tripState.trip = saved;
+        renderTripHeader();
+      }
+      await renderTripsView();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  m = modal({
+    title: isEdit ? 'Edit trip' : 'New trip',
+    body: form,
+    footer: [
+      { label: 'Cancel', variant: 'ghost', onClick: ({ close }) => close() },
+      { label: isEdit ? 'Save' : 'Create', variant: 'primary', onClick: submit },
+    ],
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); submit({ close: m.close }); });
+  setTimeout(() => form.querySelector('input[name=name]')?.focus(), 50);
+}
+
+// ---------------- Trip editor ----------------
+export async function openTripEditor(tripId) {
+  navigate('trip-editor');
+  // header buttons
+  document.getElementById('trip-back').onclick = () => { navigate('trips'); renderTripsView(); };
+  document.getElementById('trip-edit-btn').onclick = () => openTripForm({ trip: tripState.trip });
+  document.getElementById('trip-delete-btn').onclick = () => deleteTrip(tripState.trip);
+  document.getElementById('trip-share-btn').onclick = () => openShareModal(tripState.trip);
+  document.getElementById('trip-add-item-btn').onclick = () => openItemForm({ onSaved: refreshInventoryPanel });
+
+  // load data
+  try {
+    await loadInventory();
+    const trip = await db.getTrips().then(ts => ts.find(t => t.id === tripId));
+    tripState.trip = trip;
+    tripState.tripItems = await db.getTripItems(tripId);
+  } catch (e) { toast(e.message, 'err'); return; }
+
+  renderTripHeader();
+  refreshInventoryPanel();
+  renderTripItems();
+  wireDropZone();
+}
+
+function renderTripHeader() {
+  const t = tripState.trip;
+  document.getElementById('trip-editor-name').textContent = t.name;
+  document.getElementById('trip-editor-dates').textContent = fmtDateRange(t.start_date, t.end_date);
+}
+
+function refreshInventoryPanel() {
+  const inTrip = new Set(tripState.tripItems.map(ti => ti.item_id));
+  renderTripInventoryPanel(document.getElementById('trip-inventory-list'), inTrip);
+}
+
+async function reloadTripItems() {
+  try { tripState.tripItems = await db.getTripItems(tripState.trip.id); }
+  catch (e) { toast(e.message, 'err'); return; }
+  renderTripItems();
+}
+
+// ---------------- Trip items rendering ----------------
+function tripItemCatKey(ti) { return ti.item?.category_id || 'uncat'; }
+
+function orderedGroups() {
+  const groups = new Map();
+  for (const ti of tripState.tripItems) {
+    const k = tripItemCatKey(ti);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(ti);
+  }
+  // sort each group by sort_order
+  for (const arr of groups.values()) arr.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  // order keys: categories in order, then uncat
+  const orderedKeys = [];
+  for (const c of invState.categories) if (groups.has(c.id)) orderedKeys.push(c.id);
+  if (groups.has('uncat')) orderedKeys.push('uncat');
+  return orderedKeys.map(k => ({ key: k, items: groups.get(k) }));
+}
+
+export function renderTripItems() {
+  const list = document.getElementById('trip-items-list');
+  clear(list);
+  const groups = orderedGroups();
+  if (!groups.length) {
+    // empty placeholder handled by CSS ::before
+    document.getElementById('trip-items-count').textContent = '';
+    renderStats(tripState.tripItems, invState.categories);
+    return;
+  }
+  for (const g of groups) {
+    const cat = invState.categories.find(c => c.id === g.key);
+    const name = cat ? cat.name : 'Uncategorized';
+    const totalWeight = g.items.reduce((s, ti) => s + (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0), 0);
+    const totalQty = g.items.reduce((s, ti) => s + (ti.quantity || 0), 0);
+    list.append(h('div', { class: 'cat-group', dataset: { catKey: g.key } }, [
+      h('div', { class: 'cat-group-head' }, [
+        h('h4', {}, name),
+        h('span', { class: 'cat-meta' }, `${totalQty} · ${fmtGrams(totalWeight)}`),
+      ]),
+      h('div', { class: 'cat-group-body' }, g.items.map(buildTripItemRow)),
+    ]));
+  }
+  document.getElementById('trip-items-count').textContent =
+    `${tripState.tripItems.length} item${tripState.tripItems.length === 1 ? '' : 's'}`;
+  renderStats(tripState.tripItems, invState.categories);
+}
+
+function buildTripItemRow(ti) {
+  const item = ti.item;
+  const row = h('div', {
+    class: 'trip-item-row ' + tintClass(item.color),
+    dataset: { tripItemId: ti.id, itemId: item.id, categoryId: tripItemCatKey(ti) },
+  });
+  const handle = h('div', { class: 'drag-handle', html: icon('drag'), title: 'Drag to reorder' });
+
+  // Name + description (left aligned). Description sits right after the name.
+  const nameWrap = h('div', { class: 'ti-name' }, [h('span', { class: 'ti-label' }, item.name)]);
+  if (item.description) nameWrap.append(h('span', { class: 'ti-desc' }, item.description));
+
+  // Consumable marker (🍴) — always rendered to keep grid alignment.
+  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? 'Consumable' : '' }, item.consumable ? '🍴' : '');
+
+  // Quantity as a numeric input (0 allowed).
+  // We update in-place (weight text + stats + DB) without a full re-render
+  // so the field keeps focus while the user presses arrow-up/down repeatedly.
+  const qtyInput = h('input', {
+    type: 'number', class: 'ti-qty', min: 0, max: 999, step: 1,
+    value: String(ti.quantity ?? 1), title: 'Quantity', inputmode: 'numeric',
+  });
+  const weight = h('span', { class: 'ti-weight' }, fmtGrams((ti.quantity || 0) * (Number(item.weight_g) || 0)));
+
+  const applyQty = (q) => {
+    q = Math.max(0, Math.min(999, q | 0));
+    ti.quantity = q;
+    weight.textContent = fmtGrams(q * (Number(item.weight_g) || 0));
+    // update the category header totals + stats card without rebuilding rows
+    refreshCategoryHeader(tripItemCatKey(ti));
+    renderStats(tripState.tripItems, invState.categories);
+    document.getElementById('trip-items-count').textContent =
+      `${tripState.tripItems.length} item${tripState.tripItems.length === 1 ? '' : 's'}`;
+    db.updateTripItem(ti.id, { quantity: q }).catch(e => { toast(e.message, 'err'); reloadTripItems(); });
+  };
+  // Arrow keys / typing: update live without re-rendering (keeps focus).
+  qtyInput.addEventListener('input', () => {
+    let q = parseInt(qtyInput.value, 10);
+    if (isNaN(q)) return; // let the user clear the field while typing
+    applyQty(q);
+  });
+  // On blur, normalize (e.g. empty → previous) and persist; safe to re-render.
+  qtyInput.addEventListener('blur', () => {
+    let q = parseInt(qtyInput.value, 10);
+    if (isNaN(q)) q = ti.quantity ?? 1;
+    qtyInput.value = String(q);
+    applyQty(q);
+  });
+
+  const wornBtn = toggleBtn(!!ti.worn, { worn: true, icon: 'worn', title: 'Worn (not in pack)', onclick: () => toggleFlag(ti, 'worn') });
+  const packedBtn = toggleBtn(!!ti.packed, { icon: 'pack', title: 'Packed', onclick: () => toggleFlag(ti, 'packed') });
+  const remove = h('button', { class: 'ti-remove', html: icon('close'), title: 'Remove from trip', onclick: () => removeFromTrip(ti) });
+
+  // Order: handle, name+desc, 🍴, worn, packed, qty, weight, X
+  row.append(handle, nameWrap, consumable, wornBtn, packedBtn, qtyInput, weight, remove);
+  draggable(row, { kind: 'trip-item', tripItemId: ti.id, itemId: item.id, categoryId: tripItemCatKey(ti) }, handle);
+  return row;
+}
+
+function toggleBtn(active, opts) {
+  return h('button', {
+    class: 'ti-toggle' + (active ? ' active' : '') + (opts.worn ? ' worn' : ''),
+    title: opts.title,
+    html: icon(opts.icon),
+    onclick: opts.onclick,
+  });
+}
+
+// ---------------- Trip item mutations ----------------
+/** Update a category group's header (item count + total weight) in-place,
+ *  without rebuilding the rows — used by the qty input so focus is kept. */
+function refreshCategoryHeader(catKey) {
+  const group = document.querySelector(`#trip-items-list .cat-group[data-cat-key="${catKey}"]`);
+  if (!group) return;
+  const rows = [...group.querySelectorAll('.trip-item-row')];
+  const totalQty = rows.reduce((s, r) => {
+    const ti = tripState.tripItems.find(t => t.id === r.dataset.tripItemId);
+    return s + ((ti && ti.quantity) || 0);
+  }, 0);
+  const totalWeight = rows.reduce((s, r) => {
+    const ti = tripState.tripItems.find(t => t.id === r.dataset.tripItemId);
+    return s + ((ti && ti.quantity) || 0) * (Number(ti?.item?.weight_g) || 0);
+  }, 0);
+  const meta = group.querySelector('.cat-meta');
+  if (meta) meta.textContent = `${totalQty} · ${fmtGrams(totalWeight)}`;
+}
+async function toggleFlag(ti, flag) {
+  ti[flag] = !ti[flag];
+  renderTripItems();
+  try { await db.updateTripItem(ti.id, { [flag]: ti[flag] }); }
+  catch (e) { toast(e.message, 'err'); await reloadTripItems(); }
+}
+async function removeFromTrip(ti) {
+  tripState.tripItems = tripState.tripItems.filter(x => x.id !== ti.id);
+  renderTripItems();
+  refreshInventoryPanel();
+  try { await db.removeTripItem(ti.id); toast('Removed from trip', 'ok'); }
+  catch (e) { toast(e.message, 'err'); await reloadTripItems(); }
+}
+async function addToTrip(itemId) {
+  if (tripState.tripItems.some(ti => ti.item_id === itemId)) {
+    toast('Already in this trip', 'warn'); return;
+  }
+  try {
+    await db.addTripItem(tripState.trip.id, itemId);
+    await reloadTripItems();
+    refreshInventoryPanel();
+    toast('Added to trip', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function deleteTrip(trip) {
+  const yes = await confirm(
+    `Delete the trip "${trip.name}"? Its packing list is removed (inventory items are kept).`,
+    { title: 'Delete trip', danger: true, okLabel: 'Delete' },
+  );
+  if (!yes) return;
+  try {
+    await db.deleteTrip(trip.id);
+    toast('Trip deleted', 'ok');
+    navigate('trips');
+    await renderTripsView();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+// ---------------- Share modal ----------------
+function shareUrl(tripId) {
+  return `${location.origin}${location.pathname}?trip=${tripId}`;
+}
+
+export function openShareModal(trip) {
+  const isShared = !!trip.shared;
+  const url = isShared ? shareUrl(trip.id) : '';
+
+  const body = h('div', {}, [
+    h('label', { class: 'check-row', style: { marginBottom: '14px' } }, [
+      (() => {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = isShared;
+        cb.addEventListener('change', async () => {
+          try {
+            const updated = await db.setTripShared(trip.id, cb.checked);
+            trip.shared = cb.checked;
+            // update tripState too if this is the open trip
+            if (tripState.trip?.id === trip.id) tripState.trip.shared = cb.checked;
+            // toggle the link field visibility
+            linkWrap.style.display = cb.checked ? '' : 'none';
+            if (cb.checked) {
+              urlInput.value = shareUrl(trip.id);
+              urlInput.focus();
+              urlInput.select();
+            }
+            // refresh the share button highlight on trips list cards
+            await renderTripsView();
+            toast(cb.checked ? 'Sharing enabled' : 'Sharing disabled', 'ok');
+          } catch (e) { toast(e.message, 'err'); cb.checked = !cb.checked; }
+        });
+        return cb;
+      })(),
+      h('span', {}, 'Allow anyone with the link to view this trip (read-only)'),
+    ]),
+  ]);
+
+  const urlInput = h('input', {
+    type: 'text', readonly: true, value: url,
+    style: { width: '100%', padding: '9px 11px', border: '1px solid var(--border-2)', borderRadius: 'var(--radius-sm)', fontFamily: 'ui-monospace, monospace', fontSize: '12.5px' },
+    onclick: (e) => e.target.select(),
+  });
+  const copyBtn = h('button', {
+    class: 'btn btn-secondary btn-sm', html: icon('share') + ' Copy',
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(urlInput.value); toast('Link copied to clipboard', 'ok'); }
+      catch (_) { urlInput.select(); toast('Copy failed — select and copy manually', 'warn'); }
+    },
+  });
+  const linkWrap = h('div', { style: { display: isShared ? '' : 'none' } }, [
+    h('p', { class: 'muted small', style: { marginBottom: '6px' } }, 'Share this link:'),
+    h('div', { style: { display: 'flex', gap: '8px' } }, [urlInput, copyBtn]),
+    h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'The link works without an account. Uncheck above to revoke access.'),
+  ]);
+  body.append(linkWrap);
+
+  modal({
+    title: `Share "${trip.name}"`,
+    body,
+    footer: [
+      { label: 'Done', variant: 'primary', onClick: ({ close }) => close() },
+    ],
+  });
+}
+
+// ---------------- Drag & drop wiring ----------------
+function wireDropZone() {
+  if (dropWired) return;
+  dropWired = true;
+  const list = document.getElementById('trip-items-list');
+
+  dropzone(list, {
+    allowDrop(e) {
+      const d = getDrag();
+      if (!d) return false;
+      if (d.kind === 'inventory-item') return true;
+      if (d.kind === 'trip-item') {
+        const dragCat = d.categoryId || 'uncat';
+        const row = rowUnderPointer(e);
+        if (row) {
+          return (row.dataset.categoryId || 'uncat') === dragCat;
+        }
+        // empty area: allow only over the dragged item's own category group.
+        // Use elementsFromPoint (e.target is unreliable during native DnD).
+        const els = document.elementsFromPoint(e.clientX, e.clientY);
+        const group = els.map(el => el.closest?.('.cat-group')).find(Boolean);
+        if (!group) return false;
+        return (group.dataset.catKey || 'uncat') === dragCat;
+      }
+      return false;
+    },
+    onDragOver(e) {
+      const d = getDrag();
+      clearIndicators(list, 'drop-before');
+      clearIndicators(list, 'drop-after');
+      if (!d || d.kind !== 'trip-item') return;
+      const row = rowUnderPointer(e);
+      if (row && (row.dataset.categoryId || 'uncat') === (d.categoryId || 'uncat')) {
+        const rect = row.getBoundingClientRect();
+        const after = e.clientY > rect.top + rect.height / 2;
+        row.classList.add(after ? 'drop-after' : 'drop-before');
+      }
+    },
+    onDragLeave() {
+      clearIndicators(list, 'drop-before');
+      clearIndicators(list, 'drop-after');
+    },
+    onDrop(d, e) {
+      clearIndicators(list, 'drop-before');
+      clearIndicators(list, 'drop-after');
+      if (d.kind === 'inventory-item') {
+        addToTrip(d.itemId);
+      } else if (d.kind === 'trip-item') {
+        const row = rowUnderPointer(e);
+        if (row && (row.dataset.categoryId || 'uncat') === (d.categoryId || 'uncat')) {
+          const rect = row.getBoundingClientRect();
+          const after = e.clientY > rect.top + rect.height / 2;
+          handleReorder(d.tripItemId, row.dataset.tripItemId, after);
+        } else {
+          // dropped in empty area of same category → append to that category
+          handleReorder(d.tripItemId, null, true);
+        }
+      }
+    },
+  });
+}
+
+async function handleReorder(draggedId, targetId, insertAfter) {
+  const ordered = displayOrderedItems();
+  const dragged = ordered.find(ti => ti.id === draggedId);
+  if (!dragged) return;
+  let without = ordered.filter(ti => ti.id !== draggedId);
+
+  if (targetId) {
+    let idx = without.findIndex(ti => ti.id === targetId);
+    if (idx < 0) { without.push(dragged); }
+    else { without.splice(insertAfter ? idx + 1 : idx, 0, dragged); }
+  } else {
+    // append after the last item of the dragged item's category
+    const cat = tripItemCatKey(dragged);
+    let lastIdx = -1;
+    for (let i = 0; i < without.length; i++) {
+      if (tripItemCatKey(without[i]) === cat) lastIdx = i;
+    }
+    if (lastIdx < 0) {
+      // category empty now; insert before the next category begins
+      const catOrder = new Map();
+      invState.categories.forEach((c, i) => catOrder.set(c.id, i));
+      catOrder.set('uncat', invState.categories.length);
+      const dOrd = catOrder.get(cat) ?? 9999;
+      let insertAt = without.length;
+      for (let i = 0; i < without.length; i++) {
+        if ((catOrder.get(tripItemCatKey(without[i])) ?? 9999) > dOrd) { insertAt = i; break; }
+      }
+      without.splice(insertAt, 0, dragged);
+    } else {
+      without.splice(lastIdx + 1, 0, dragged);
+    }
+  }
+
+  // persist new global order
+  const ids = without.map(ti => ti.id);
+  without.forEach((ti, i) => ti.sort_order = i);
+  tripState.tripItems = without;
+  renderTripItems();
+  try { await db.reorderTripItems(tripState.trip.id, ids); }
+  catch (e) { toast(e.message, 'err'); await reloadTripItems(); }
+}
+
+function displayOrderedItems() {
+  const catOrder = new Map();
+  invState.categories.forEach((c, i) => catOrder.set(c.id, i));
+  catOrder.set('uncat', invState.categories.length);
+  return [...tripState.tripItems].sort((a, b) => {
+    const oa = catOrder.get(tripItemCatKey(a)) ?? 9999;
+    const ob = catOrder.get(tripItemCatKey(b)) ?? 9999;
+    if (oa !== ob) return oa - ob;
+    return (a.sort_order || 0) - (b.sort_order || 0);
+  });
+}
+
+// ---------------- helper ----------------
+function field(text, control) {
+  return h('label', { class: 'field' }, [h('span', {}, text), control]);
+}
