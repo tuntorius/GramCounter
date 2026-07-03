@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GramCounter — Bikepacking Luggage Planner</title>
+  <meta name="description" content="Plan and weigh your bikepacking & touring luggage, gram by gram." />
+  <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <!-- Supabase JS client (native, no framework) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <!-- Chart.js for the donut chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="app-root" class="app-root">
+
+    <!-- =================== LOGIN SCREEN =================== -->
+    <section id="login-screen" class="screen auth-screen">
+      <div class="auth-card">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18a3 3 0 0 0 9 0V5a2 2 0 0 1 4 0v13"/><circle cx="8" cy="18" r="2"/></svg>
+          </div>
+          <div>
+            <h1 class="brand-name">GramCounter</h1>
+            <p class="brand-tag">Sign in to your gear locker</p>
+          </div>
+        </div>
+        <form id="login-form" autocomplete="on">
+          <label class="field">
+            <span>Email</span>
+            <input type="email" id="login-email" name="email" placeholder="you@example.com" autocomplete="username" required />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input type="password" id="login-password" name="password" placeholder="••••••••" autocomplete="current-password" required />
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="login-remember" checked />
+            <span>Remember me on this device</span>
+          </label>
+          <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- =================== MAIN APP =================== -->
+    <section id="app-screen" class="screen app-screen" hidden>
+      <header class="app-header">
+        <div class="header-inner">
+          <div class="brand brand-sm">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18a3 3 0 0 0 9 0V5a2 2 0 0 1 4 0v13"/><circle cx="8" cy="18" r="2"/></svg>
+            </div>
+            <span class="brand-name">GramCounter</span>
+          </div>
+          <nav class="main-nav" aria-label="Primary">
+            <button class="nav-btn" data-view="inventory">Inventory</button>
+            <button class="nav-btn" data-view="trips">Trips</button>
+            <button class="nav-btn" data-view="retired">Retired</button>
+          </nav>
+          <div class="header-right">
+            <span class="user-email" id="user-email"></span>
+            <button class="btn btn-ghost btn-sm" id="logout-btn" title="Sign out">Sign out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="app-main" id="app-main">
+
+        <!-- ---------- Inventory view ---------- -->
+        <section id="view-inventory" class="view">
+          <div class="view-head">
+            <div>
+              <h2 class="view-title">Inventory</h2>
+              <p class="view-sub" id="inventory-sub">Your full gear locker</p>
+            </div>
+            <button class="btn btn-primary" id="add-item-btn">+ Add item</button>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Categories</h3>
+              <span class="muted small">Deleting a category moves its items to Uncategorized.</span>
+            </div>
+            <div class="cat-manager">
+              <div class="cat-chips" id="cat-chips"></div>
+              <form class="cat-add" id="cat-add-form">
+                <input type="text" id="cat-add-input" placeholder="New category name…" maxlength="40" />
+                <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+              </form>
+            </div>
+          </div>
+
+          <div id="inventory-list" class="inventory-list"></div>
+        </section>
+
+        <!-- ---------- Trips list view ---------- -->
+        <section id="view-trips" class="view" hidden>
+          <div class="view-head">
+            <div>
+              <h2 class="view-title">Trips</h2>
+              <p class="view-sub">Plan, weigh and pack your adventures</p>
+            </div>
+            <button class="btn btn-primary" id="add-trip-btn">+ New trip</button>
+          </div>
+          <div id="trips-list" class="trips-list"></div>
+        </section>
+
+        <!-- ---------- Trip editor view ---------- -->
+        <section id="view-trip-editor" class="view" hidden>
+          <div class="trip-editor-head">
+            <button class="btn btn-ghost btn-sm" id="trip-back">← Trips</button>
+            <div class="trip-title-block">
+              <h2 class="view-title" id="trip-editor-name">Trip</h2>
+              <p class="view-sub" id="trip-editor-dates"></p>
+            </div>
+            <div class="trip-head-actions">
+              <button class="btn btn-ghost btn-sm" id="trip-share-btn">Share</button>
+              <button class="btn btn-ghost btn-sm" id="trip-edit-btn">Edit details</button>
+              <button class="btn btn-danger-ghost btn-sm" id="trip-delete-btn">Delete trip</button>
+            </div>
+          </div>
+
+          <div class="trip-editor-grid">
+            <!-- Left: global inventory (drag sources) -->
+            <div class="trip-inventory">
+              <div class="pane-head">
+                <h3>Inventory</h3>
+                <button class="btn btn-secondary btn-sm" id="trip-add-item-btn">+ New item</button>
+              </div>
+              <p class="muted small pane-hint">Drag items into your trip on the right.</p>
+              <div id="trip-inventory-list" class="inventory-list compact"></div>
+            </div>
+
+            <!-- Right: trip statistics (top) + packing list, common scroll -->
+            <div class="trip-detail">
+              <!-- detailed statistics (on top) -->
+              <div class="stats-card" id="trip-stats-card">
+                <div class="stats-card-head">
+                  <h3>Trip statistics</h3>
+                </div>
+                <div class="stats-grid">
+                  <div class="stats-chart-wrap">
+                    <canvas id="trip-chart" width="260" height="260"></canvas>
+                    <div class="chart-center" id="chart-center"></div>
+                  </div>
+                  <div class="stats-side">
+                    <div class="stats-summary" id="trip-stats-summary"></div>
+                    <div class="stats-cat-list" id="trip-stats-cat-list"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="trip-pane-card">
+                <div class="pane-head">
+                  <h3>Packing list</h3>
+                  <span class="muted small" id="trip-items-count"></span>
+                </div>
+                <div id="trip-items-list" class="trip-items-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- Retired view ---------- -->
+        <section id="view-retired" class="view" hidden>
+          <div class="view-head">
+            <div>
+              <h2 class="view-title">Retired</h2>
+              <p class="view-sub">Gear you've set aside but want to keep on record</p>
+            </div>
+          </div>
+          <div id="retired-list" class="inventory-list"></div>
+        </section>
+
+      </main>
+
+      <footer class="app-footer">
+        <div class="footer-inner">
+          <span>GramCounter · gram by gram</span>
+          <span class="muted small" id="footer-status">Ready</span>
+        </div>
+      </footer>
+    </section>
+
+    <!-- =================== SHARE SCREEN (public, read-only) =================== -->
+    <section id="share-screen" class="screen share-screen" hidden>
+      <header class="app-header">
+        <div class="header-inner">
+          <div class="brand brand-sm">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18a3 3 0 0 0 9 0V5a2 2 0 0 1 4 0v13"/><circle cx="8" cy="18" r="2"/></svg>
+            </div>
+            <span class="brand-name">GramCounter</span>
+          </div>
+          <span class="muted small" id="share-tag">Shared trip</span>
+        </div>
+      </header>
+
+      <main class="app-main" id="share-main">
+        <div class="trip-editor-head">
+          <div class="trip-title-block">
+            <h2 class="view-title" id="share-name">Trip</h2>
+            <p class="view-sub" id="share-dates"></p>
+          </div>
+        </div>
+
+        <div class="trip-editor-grid share-grid">
+          <div class="trip-detail share-detail">
+            <div class="stats-card" id="share-stats-card">
+              <div class="stats-card-head">
+                <h3>Trip statistics</h3>
+              </div>
+              <div class="stats-grid">
+                <div class="stats-chart-wrap">
+                  <canvas id="share-chart" width="260" height="260"></canvas>
+                  <div class="chart-center" id="share-chart-center"></div>
+                </div>
+                <div class="stats-side">
+                  <div class="stats-summary" id="share-stats-summary"></div>
+                  <div class="stats-cat-list" id="share-stats-cat-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="trip-pane-card">
+              <div class="pane-head">
+                <h3>Packing list</h3>
+                <span class="muted small" id="share-items-count"></span>
+              </div>
+              <div id="share-items-list" class="trip-items-list"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        <div class="footer-inner">
+          <span>GramCounter · gram by gram</span>
+        </div>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- Modal + toast roots -->
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- App entry (ES module) -->
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
