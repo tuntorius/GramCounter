@@ -4,7 +4,7 @@
 // =====================================================================
 
 import { CHART_COLORS } from './config.js';
-import { h, clear, fmtGrams } from './ui.js';
+import { h, clear, fmtGrams, t } from './ui.js';
 
 let chartInstance = null;
 
@@ -55,18 +55,18 @@ export function renderStats(tripItems, categories) {
   const summary = document.getElementById('trip-stats-summary');
   clear(summary);
   summary.append(
-    ssRow('Total weight', s.total),
-    ssRow('Base weight', s.base, true),
-    ssRow('Consumable', s.consumable),
-    ssRow('Worn', s.worn),
+    ssRow(t('stats.total'), s.total),
+    ssRow(t('stats.base'), s.base, true),
+    ssRow(t('stats.consumable'), s.consumable),
+    ssRow(t('stats.worn'), s.worn),
   );
 
   // ---- category list ----
   const catList = document.getElementById('trip-stats-cat-list');
   clear(catList);
-  catList.append(h('div', { class: 'scl-head' }, 'Weight by category'));
+  catList.append(h('div', { class: 'scl-head' }, t('stats.byCat')));
   if (!s.cats.length) {
-    catList.append(h('p', { class: 'muted small' }, 'No items yet.'));
+    catList.append(h('p', { class: 'muted small' }, t('stats.noItems')));
   } else {
     for (const c of s.cats) {
       const pct = s.total > 0 ? Math.round((c.weight / s.total) * 100) : 0;
@@ -83,7 +83,7 @@ export function renderStats(tripItems, categories) {
   const canvas = document.getElementById('trip-chart');
   const center = document.getElementById('chart-center');
   clear(center);
-  center.append(h('div', { class: 'cc-label' }, 'Total'), h('div', { class: 'cc-value' }, fmtGrams(s.total)));
+  center.append(h('div', { class: 'cc-label' }, t('stats.total')), h('div', { class: 'cc-value' }, fmtGrams(s.total)));
 
   if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
   if (!s.cats.length) {
@@ -91,7 +91,7 @@ export function renderStats(tripItems, categories) {
     chartInstance = new Chart(canvas, {
       type: 'doughnut',
       data: { datasets: [{ data: [1], backgroundColor: ['#eef0f3'], borderWidth: 0 }] },
-      options: { cutout: '68%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, responsive: false, animation: false },
+      options: { cutout: '68%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, responsive: true, maintainAspectRatio: false, animation: false },
     });
     return s;
   }
@@ -109,7 +109,8 @@ export function renderStats(tripItems, categories) {
     },
     options: {
       cutout: '68%',
-      responsive: false,
+      responsive: true,
+      maintainAspectRatio: false,
       animation: false,
       animations: { colors: false, numbers: false },
       plugins: {

@@ -156,6 +156,23 @@ export const db = {
   async removeTripItem(id) {
     await ok(client().from('trip_items').delete().eq('id', id));
   },
+  /** Copy all trip_items from one trip to another (preserving quantity, worn, packed, sort_order). */
+  async copyTripItems(fromTripId, toTripId) {
+    const source = await ok(client().from('trip_items')
+      .select('item_id, quantity, worn, packed, sort_order')
+      .eq('trip_id', fromTripId)
+      .order('sort_order'));
+    if (!source.length) return;
+    const rows = source.map(r => ({
+      trip_id: toTripId,
+      item_id: r.item_id,
+      quantity: r.quantity,
+      worn: r.worn,
+      packed: r.packed,
+      sort_order: r.sort_order,
+    }));
+    await ok(client().from('trip_items').insert(rows));
+  },
   /** Persist a new ordering for trip items (by their trip_item id). */
   async reorderTripItems(tripId, orderedIds) {
     // update each row's sort_order to its index

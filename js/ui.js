@@ -3,6 +3,8 @@
 // =====================================================================
 
 import { ITEM_COLORS } from './config.js';
+import { t } from './i18n.js';
+export { t };
 
 // ---------------- DOM helpers ----------------
 /** Hyperscript: h('div', {class:'x', onclick:fn}, [children]) or h('div', {}, 'text') */
@@ -41,9 +43,10 @@ const I = {
   close: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   drag: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   minus: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
-  worn: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l4 2.4-1.6 2.3-2-.7V19a1 1 0 0 1-1 1H9.6a1 1 0 0 1-1-1V8l-2 .7L5 6.4 9 4a3 3 0 0 0 6 0Z"/></svg>',
+  worn: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3c0 1.7 1.3 3 3 3s3-1.3 3-3"/><path d="M3 7l3-3 2 1.5C8.5 6.5 10 7 12 7s3.5-.5 4-1.5L18 4l3 3-3 2.5v9a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-9L3 7Z"/></svg>',
   pack: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
   share: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></svg>',
 };
 export const icon = (name) => I[name] || '';
 
@@ -98,7 +101,9 @@ export function modal({ title, body, footer = [], onClose }) {
 }
 
 /** Promise-based confirm dialog. */
-export function confirm(message, { title = 'Are you sure?', danger = false, okLabel = 'Confirm' } = {}) {
+export function confirm(message, { title = null, danger = false, okLabel = null } = {}) {
+  title = title || t('common.areYouSure');
+  okLabel = okLabel || t('common.confirm');
   return new Promise((resolve) => {
     let settled = false;
     const done = (val) => { if (settled) return; settled = true; resolve(val); };
@@ -137,13 +142,14 @@ export function navigate(view) {
 // ---------------- Formatting ----------------
 // All weights are displayed in kilograms (the DB stores grams; this is a
 // view-only conversion). Small values show 3 decimals so sub-10g items
-// like a toothpick still read meaningfully.
+// like a toothpick still read meaningfully. The unit ("kg"/"кг") is localized.
 export function fmtGrams(g) {
   g = Number(g) || 0;
   const kg = g / 1000;
-  if (kg >= 1) return `${kg.toFixed(2)} kg`;
-  if (kg >= 0.01) return `${kg.toFixed(3)} kg`;
-  return `${kg.toFixed(3)} kg`;
+  const unit = t('unit.kg');
+  if (kg >= 1) return `${kg.toFixed(2)} ${unit}`;
+  if (kg >= 0.01) return `${kg.toFixed(3)} ${unit}`;
+  return `${kg.toFixed(3)} ${unit}`;
 }
 export function fmtGramsShort(g) {
   return fmtGrams(g);
@@ -154,8 +160,8 @@ export function fmtDateRange(start, end) {
     const dt = new Date(d + 'T00:00:00');
     return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   };
-  if (!start && !end) return 'No dates set';
-  if (start && end) return `${f(start)} → ${f(end)}`;
+  if (!start && !end) return t('date.noDates');
+  if (start && end) return t('date.range', f(start), f(end));
   return f(start || end);
 }
 

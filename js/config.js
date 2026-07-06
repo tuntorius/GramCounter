@@ -31,6 +31,10 @@ export const storage = {
   // Last-used email (pre-fill the login form)
   getLastEmail() { return localStorage.getItem(PREFIX + 'last_email') || ''; },
   setLastEmail(email) { localStorage.setItem(PREFIX + 'last_email', email); },
+
+  // Locale for the UI (e.g. 'en', 'bg')
+  getLocale() { return localStorage.getItem(PREFIX + 'locale') || ''; },
+  setLocale(loc) { localStorage.setItem(PREFIX + 'locale', loc); },
 };
 
 // The 8 predetermined row colors. Keys map to CSS tint-* classes.

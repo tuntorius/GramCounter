@@ -228,9 +228,9 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 /* ---------- Item row ---------- */
 .item-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center; gap: 12px;
-  padding: 2px 14px;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center; gap: 8px;
+  padding: 2px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   transition: background .12s;
@@ -258,9 +258,10 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 .item-row.drop-after { box-shadow: inset 0 -3px 0 var(--green-600); }
 
 .item-main { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
-.item-name { font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
+.item-name { font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 /* Description sits inline to the right of the name (not below) so rows
-   stay short and more fit on screen. It ellipsises when long. */
+   stay short and more fit on screen. It ellipsises when long; the name
+   never ellipsises (it's the most important info). */
 .item-desc { color: var(--muted); font-size: 12.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .badge {
   display: inline-flex; align-items: center; gap: 4px;
@@ -277,7 +278,18 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 /* compact (trip editor inventory) item rows are draggable */
 .compact .item-row { cursor: grab; }
 .compact .item-row.dragging { opacity: .4; }
-.compact .item-row .item-actions { display: none; }
+/* In compact mode, hide edit/retire but keep the add-to-trip "+" button. */
+.compact .item-row .item-actions .btn-icon:not(.item-add-btn) { display: none; }
+/* The add-to-trip "+" button matches the remove (X) button's borderless
+   design — muted by default, green tint on hover. This keeps it
+   unobtrusive and narrow. */
+.item-add-btn {
+  width: 28px; height: 28px; padding: 0;
+  border: none; background: transparent; color: var(--muted);
+  border-radius: 6px; display: grid; place-items: center;
+  box-shadow: none;
+}
+.item-add-btn:hover { background: var(--green-100); color: var(--green-700); }
 /* In the narrow trip-inventory column, stack the description under the
    name (two rows) instead of inline — only in this screen, not the
    global inventory. */
@@ -294,8 +306,9 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 }
 .trip-card:hover { border-color: var(--green-400); box-shadow: var(--shadow); transform: translateY(-1px); }
 .trip-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.trip-card-share { flex: 0 0 auto; color: var(--muted); }
-.trip-card-share:hover { color: var(--green-700); background: var(--green-100); }
+.trip-card-actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.trip-card-share, .trip-card-duplicate { color: var(--muted); }
+.trip-card-share:hover, .trip-card-duplicate:hover { color: var(--green-700); background: var(--green-100); }
 .trip-card-share.active { color: var(--green-700); background: var(--green-100); }
 .trip-card-name { font-size: 16px; font-weight: 700; }
 .trip-card-dates { color: var(--muted); font-size: 13px; }
@@ -351,9 +364,9 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 
 .trip-item-row {
   display: grid;
-  grid-template-columns: 18px minmax(0,1fr) auto auto auto 54px auto 28px;
+  grid-template-columns: 18px minmax(0,1fr) auto auto auto 34px auto 28px;
   align-items: center; gap: 8px;
-  padding: 3px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+  padding: 2px 10px; border-bottom: 1px solid var(--border); background: var(--surface);
   transition: background .12s, opacity .12s;
 }
 .trip-item-row:last-child { border-bottom: none; }
@@ -370,11 +383,11 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 .trip-item-row.drop-before { box-shadow: inset 0 3px 0 var(--green-600); }
 .trip-item-row.drop-after { box-shadow: inset 0 -3px 0 var(--green-600); }
 .trip-item-row .ti-name { min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
-.trip-item-row .ti-name .ti-label { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.trip-item-row .ti-name .ti-label { font-weight: 600; font-size: 13.5px; white-space: nowrap; flex: 0 0 auto; }
 .trip-item-row .ti-name .ti-desc { color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
 .trip-item-row .ti-name .badge { flex: 0 0 auto; }
 .ti-qty {
-  width: 54px; padding: 4px 6px; text-align: center;
+  width: 34px; padding: 4px 2px; text-align: center;
   border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface);
   color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; font-size: 13px;
 }
@@ -387,10 +400,10 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
   white-space: nowrap; text-align: right;
   width: 7.5ch; min-width: 7.5ch;
 }
-.ti-toggle { width: 30px; height: 26px; border-radius: 6px; border: 1px solid var(--border-2); background: var(--surface); display: grid; place-items: center; color: var(--muted); }
+.ti-toggle { width: 30px; height: 26px; padding: 0; border-radius: 6px; border: 1px solid var(--border-2); background: var(--surface); display: grid; place-items: center; color: var(--muted); }
 .ti-toggle.active { background: var(--green-700); color: #fff; border-color: var(--green-700); }
 .ti-toggle.active.worn { background: #4b4f6b; border-color: #4b4f6b; }
-.ti-remove { width: 28px; height: 28px; border: none; background: transparent; color: var(--muted); border-radius: 6px; display: grid; place-items: center; }
+.ti-remove { width: 28px; height: 28px; padding: 0; border: none; background: transparent; color: var(--muted); border-radius: 6px; display: grid; place-items: center; }
 .ti-remove:hover { background: var(--danger-soft); color: var(--danger); }
 
 /* stats card */
@@ -399,6 +412,9 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 .stats-card-head h3 { font-size: 15px; }
 .stats-grid { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
 .stats-chart-wrap { position: relative; width: 260px; height: 260px; margin: 0 auto; }
+/* Chart.js uses responsive:true + maintainAspectRatio:false, so the canvas
+   fills this wrapper. The wrapper's fixed width/height constrains the chart. */
+.stats-chart-wrap canvas { width: 100% !important; height: 100% !important; }
 .chart-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
 .chart-center .cc-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
 .chart-center .cc-value { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -494,6 +510,11 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
   .stat-strip { grid-template-columns: repeat(2, 1fr); }
   .trip-item-row { gap: 4px; padding: 3px 8px; }
   .trip-item-row .ti-toggle { width: 26px; height: 24px; }
+  /* On mobile, stack name + description into 2 rows for legibility in
+     both the global inventory and the packing list (the trip-editor
+     inventory already stacks via .compact). */
+  .item-row .item-main { flex-direction: column; align-items: stretch; gap: 0; }
+  .trip-item-row .ti-name { flex-direction: column; align-items: stretch; gap: 0; overflow: visible; }
   .modal-row { grid-template-columns: 1fr; }
   .stats-summary { grid-template-columns: 1fr 1fr; }
   .toast-root { left: 12px; right: 12px; bottom: 12px; }

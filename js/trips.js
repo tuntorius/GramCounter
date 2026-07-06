@@ -6,7 +6,7 @@
 import { db } from './db.js';
 import {
   h, clear, toast, modal, confirm, navigate,
-  fmtGrams, fmtDateRange, tintClass, icon,
+  fmtGrams, fmtDateRange, tintClass, icon, t,
 } from './ui.js';
 import { draggable, dropzone, getDrag, rowUnderPointer, clearIndicators } from './dragdrop.js';
 import {
@@ -26,16 +26,16 @@ export async function renderTripsView() {
 
   if (!trips.length) {
     list.append(h('div', { class: 'empty-state' }, [
-      h('h3', {}, 'No trips yet'),
-      h('p', { class: 'muted' }, 'Create a trip, then drag gear from your inventory to plan your loadout.'),
+      h('h3', {}, t('trips.empty.title')),
+      h('p', { class: 'muted' }, t('trips.empty.sub')),
     ]));
     return;
   }
 
   // fetch trip item counts/weights in parallel
-  const cards = await Promise.all(trips.map(async (t) => {
+  const cards = await Promise.all(trips.map(async (trip) => {
     let items = [];
-    try { items = await db.getTripItems(t.id); } catch (_) {}
+    try { items = await db.getTripItems(trip.id); } catch (_) {}
     const total = items.reduce((s, ti) => s + (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0), 0);
     const base = items.reduce((s, ti) => {
       const w = (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0);
@@ -43,20 +43,25 @@ export async function renderTripsView() {
     }, 0);
     const shareBtn = h('button', {
       class: 'btn btn-ghost btn-sm trip-card-share',
-      title: 'Share trip', html: icon('share'),
-      onclick: (e) => { e.stopPropagation(); openShareModal(t); },
+      title: t('trips.share'), html: icon('share'),
+      onclick: (e) => { e.stopPropagation(); openShareModal(trip); },
     });
-    if (t.shared) shareBtn.classList.add('active');
-    return h('div', { class: 'trip-card', onclick: () => openTripEditor(t.id) }, [
+    if (trip.shared) shareBtn.classList.add('active');
+    const dupBtn = h('button', {
+      class: 'btn btn-ghost btn-sm trip-card-duplicate',
+      title: t('trips.duplicate'), html: icon('copy'),
+      onclick: (e) => { e.stopPropagation(); openTripForm({ trip, duplicate: true }); },
+    });
+    return h('div', { class: 'trip-card', onclick: () => openTripEditor(trip.id) }, [
       h('div', { class: 'trip-card-top' }, [
-        h('div', { class: 'trip-card-name' }, t.name),
-        shareBtn,
+        h('div', { class: 'trip-card-name' }, trip.name),
+        h('div', { class: 'trip-card-actions' }, [dupBtn, shareBtn]),
       ]),
-      h('div', { class: 'trip-card-dates' }, fmtDateRange(t.start_date, t.end_date)),
+      h('div', { class: 'trip-card-dates' }, fmtDateRange(trip.start_date, trip.end_date)),
       h('div', { class: 'trip-card-stats' }, [
-        h('span', { class: 'stat' }, [h('b', {}, String(items.length)), ' items']),
-        h('span', { class: 'stat' }, [h('b', {}, fmtGrams(total)), ' total']),
-        h('span', { class: 'stat' }, [h('b', {}, fmtGrams(base)), ' base']),
+        h('span', { class: 'stat' }, [h('b', {}, t('trips.items', items.length))]),
+        h('span', { class: 'stat' }, [h('b', {}, t('trips.total', fmtGrams(total)))]),
+        h('span', { class: 'stat' }, [h('b', {}, t('trips.base', fmtGrams(base)))]),
       ]),
     ]);
   }));
@@ -64,47 +69,60 @@ export async function renderTripsView() {
 }
 
 // ---------------- Trip create / edit modal ----------------
-export function openTripForm({ trip = null } = {}) {
-  const isEdit = !!trip;
+export function openTripForm({ trip = null, duplicate = false } = {}) {
+  const isEdit = !!trip && !duplicate;
+  const isDuplicate = !!trip && duplicate;
+  // When duplicating, pre-fill the name with a copy suffix and the source dates.
+  const nameDefault = isDuplicate ? `${trip.name} ${t('common.copySuffix')}` : (trip?.name || '');
   const form = h('form', { autocomplete: 'off' });
   form.append(
-    field('Trip name', h('input', { type: 'text', name: 'name', required: true, value: trip?.name || '', placeholder: 'e.g. Coast-to-coast tour', maxlength: 80 })),
+    field(t('tripform.name'), h('input', { type: 'text', name: 'name', required: true, value: nameDefault, placeholder: t('tripform.namePh'), maxlength: 80 })),
     h('div', { class: 'modal-row' }, [
-      field('Start date', h('input', { type: 'date', name: 'start_date', value: trip?.start_date || '' })),
-      field('End date', h('input', { type: 'date', name: 'end_date', value: trip?.end_date || '' })),
+      field(t('tripform.start'), h('input', { type: 'date', name: 'start_date', value: trip?.start_date || '' })),
+      field(t('tripform.end'), h('input', { type: 'date', name: 'end_date', value: trip?.end_date || '' })),
     ]),
   );
   let m;
   const submit = async ({ close }) => {
     const fd = new FormData(form);
     const name = (fd.get('name') || '').toString().trim();
-    if (!name) { toast('Trip name is required', 'warn'); return; }
+    if (!name) { toast(t('tripform.nameRequired'), 'warn'); return; }
     const payload = {
       name,
       start_date: (fd.get('start_date') || '').toString() || null,
       end_date: (fd.get('end_date') || '').toString() || null,
     };
     try {
-      const saved = isEdit ? await db.updateTrip(trip.id, payload) : await db.createTrip(payload);
+      const saved = isEdit
+        ? await db.updateTrip(trip.id, payload)
+        : await db.createTrip(payload);
+      // When duplicating, copy all trip_items from the source trip.
+      if (isDuplicate) {
+        await db.copyTripItems(trip.id, saved.id);
+      }
       close();
-      toast(isEdit ? 'Trip updated' : 'Trip created', 'ok');
+      toast(isEdit ? t('trips.updated') : (isDuplicate ? t('trips.duplicated') : t('trips.created')), 'ok');
       if (isEdit && tripState.trip?.id === trip.id) {
         tripState.trip = saved;
         renderTripHeader();
       }
       await renderTripsView();
+      // If we just duplicated, open the new trip's editor.
+      if (isDuplicate) {
+        openTripEditor(saved.id);
+      }
     } catch (e) { toast(e.message, 'err'); }
   };
   m = modal({
-    title: isEdit ? 'Edit trip' : 'New trip',
+    title: isEdit ? t('tripform.edit') : (isDuplicate ? t('tripform.duplicate') : t('tripform.new')),
     body: form,
     footer: [
-      { label: 'Cancel', variant: 'ghost', onClick: ({ close }) => close() },
-      { label: isEdit ? 'Save' : 'Create', variant: 'primary', onClick: submit },
+      { label: t('common.cancel'), variant: 'ghost', onClick: ({ close }) => close() },
+      { label: isEdit ? t('common.save') : t('tripform.create'), variant: 'primary', onClick: submit },
     ],
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); submit({ close: m.close }); });
-  setTimeout(() => form.querySelector('input[name=name]')?.focus(), 50);
+  setTimeout(() => { const inp = form.querySelector('input[name=name]'); inp?.focus(); inp?.select(); }, 50);
 }
 
 // ---------------- Trip editor ----------------
@@ -113,6 +131,7 @@ export async function openTripEditor(tripId) {
   // header buttons
   document.getElementById('trip-back').onclick = () => { navigate('trips'); renderTripsView(); };
   document.getElementById('trip-edit-btn').onclick = () => openTripForm({ trip: tripState.trip });
+  document.getElementById('trip-duplicate-btn').onclick = () => openTripForm({ trip: tripState.trip, duplicate: true });
   document.getElementById('trip-delete-btn').onclick = () => deleteTrip(tripState.trip);
   document.getElementById('trip-share-btn').onclick = () => openShareModal(tripState.trip);
   document.getElementById('trip-add-item-btn').onclick = () => openItemForm({ onSaved: refreshInventoryPanel });
@@ -132,14 +151,14 @@ export async function openTripEditor(tripId) {
 }
 
 function renderTripHeader() {
-  const t = tripState.trip;
-  document.getElementById('trip-editor-name').textContent = t.name;
-  document.getElementById('trip-editor-dates').textContent = fmtDateRange(t.start_date, t.end_date);
+  const trip = tripState.trip;
+  document.getElementById('trip-editor-name').textContent = trip.name;
+  document.getElementById('trip-editor-dates').textContent = fmtDateRange(trip.start_date, trip.end_date);
 }
 
 function refreshInventoryPanel() {
   const inTrip = new Set(tripState.tripItems.map(ti => ti.item_id));
-  renderTripInventoryPanel(document.getElementById('trip-inventory-list'), inTrip);
+  renderTripInventoryPanel(document.getElementById('trip-inventory-list'), inTrip, (item) => addToTrip(item.id));
 }
 
 async function reloadTripItems() {
@@ -191,7 +210,7 @@ export function renderTripItems() {
     ]));
   }
   document.getElementById('trip-items-count').textContent =
-    `${tripState.tripItems.length} item${tripState.tripItems.length === 1 ? '' : 's'}`;
+    t('te.itemCount', tripState.tripItems.length);
   renderStats(tripState.tripItems, invState.categories);
 }
 
@@ -201,21 +220,21 @@ function buildTripItemRow(ti) {
     class: 'trip-item-row ' + tintClass(item.color),
     dataset: { tripItemId: ti.id, itemId: item.id, categoryId: tripItemCatKey(ti) },
   });
-  const handle = h('div', { class: 'drag-handle', html: icon('drag'), title: 'Drag to reorder' });
+  const handle = h('div', { class: 'drag-handle', html: icon('drag'), title: t('ti.dragReorder') });
 
   // Name + description (left aligned). Description sits right after the name.
   const nameWrap = h('div', { class: 'ti-name' }, [h('span', { class: 'ti-label' }, item.name)]);
   if (item.description) nameWrap.append(h('span', { class: 'ti-desc' }, item.description));
 
   // Consumable marker (🍴) — always rendered to keep grid alignment.
-  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? 'Consumable' : '' }, item.consumable ? '🍴' : '');
+  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? t('item.consumable') : '' }, item.consumable ? '🍴' : '');
 
   // Quantity as a numeric input (0 allowed).
   // We update in-place (weight text + stats + DB) without a full re-render
   // so the field keeps focus while the user presses arrow-up/down repeatedly.
   const qtyInput = h('input', {
     type: 'number', class: 'ti-qty', min: 0, max: 999, step: 1,
-    value: String(ti.quantity ?? 1), title: 'Quantity', inputmode: 'numeric',
+    value: String(ti.quantity ?? 1), title: t('ti.quantity'), inputmode: 'numeric',
   });
   const weight = h('span', { class: 'ti-weight' }, fmtGrams((ti.quantity || 0) * (Number(item.weight_g) || 0)));
 
@@ -227,7 +246,7 @@ function buildTripItemRow(ti) {
     refreshCategoryHeader(tripItemCatKey(ti));
     renderStats(tripState.tripItems, invState.categories);
     document.getElementById('trip-items-count').textContent =
-      `${tripState.tripItems.length} item${tripState.tripItems.length === 1 ? '' : 's'}`;
+      t('te.itemCount', tripState.tripItems.length);
     db.updateTripItem(ti.id, { quantity: q }).catch(e => { toast(e.message, 'err'); reloadTripItems(); });
   };
   // Arrow keys / typing: update live without re-rendering (keeps focus).
@@ -244,9 +263,9 @@ function buildTripItemRow(ti) {
     applyQty(q);
   });
 
-  const wornBtn = toggleBtn(!!ti.worn, { worn: true, icon: 'worn', title: 'Worn (not in pack)', onclick: () => toggleFlag(ti, 'worn') });
-  const packedBtn = toggleBtn(!!ti.packed, { icon: 'pack', title: 'Packed', onclick: () => toggleFlag(ti, 'packed') });
-  const remove = h('button', { class: 'ti-remove', html: icon('close'), title: 'Remove from trip', onclick: () => removeFromTrip(ti) });
+  const wornBtn = toggleBtn(!!ti.worn, { worn: true, icon: 'worn', title: t('ti.worn'), onclick: () => toggleFlag(ti, 'worn') });
+  const packedBtn = toggleBtn(!!ti.packed, { icon: 'pack', title: t('ti.packed'), onclick: () => toggleFlag(ti, 'packed') });
+  const remove = h('button', { class: 'ti-remove', html: icon('close'), title: t('ti.remove'), onclick: () => removeFromTrip(ti) });
 
   // Order: handle, name+desc, 🍴, worn, packed, qty, weight, X
   row.append(handle, nameWrap, consumable, wornBtn, packedBtn, qtyInput, weight, remove);
@@ -291,30 +310,30 @@ async function removeFromTrip(ti) {
   tripState.tripItems = tripState.tripItems.filter(x => x.id !== ti.id);
   renderTripItems();
   refreshInventoryPanel();
-  try { await db.removeTripItem(ti.id); toast('Removed from trip', 'ok'); }
+  try { await db.removeTripItem(ti.id); toast(t('te.removedFromTrip'), 'ok'); }
   catch (e) { toast(e.message, 'err'); await reloadTripItems(); }
 }
 async function addToTrip(itemId) {
   if (tripState.tripItems.some(ti => ti.item_id === itemId)) {
-    toast('Already in this trip', 'warn'); return;
+    toast(t('te.alreadyInTrip'), 'warn'); return;
   }
   try {
     await db.addTripItem(tripState.trip.id, itemId);
     await reloadTripItems();
     refreshInventoryPanel();
-    toast('Added to trip', 'ok');
+    toast(t('te.addedToTrip'), 'ok');
   } catch (e) { toast(e.message, 'err'); }
 }
 
 async function deleteTrip(trip) {
   const yes = await confirm(
-    `Delete the trip "${trip.name}"? Its packing list is removed (inventory items are kept).`,
-    { title: 'Delete trip', danger: true, okLabel: 'Delete' },
+    t('tripDel.confirm', trip.name),
+    { title: t('tripDel.title'), danger: true, okLabel: t('common.delete') },
   );
   if (!yes) return;
   try {
     await db.deleteTrip(trip.id);
-    toast('Trip deleted', 'ok');
+    toast(t('trips.deleted'), 'ok');
     navigate('trips');
     await renderTripsView();
   } catch (e) { toast(e.message, 'err'); }
@@ -349,12 +368,12 @@ export function openShareModal(trip) {
             }
             // refresh the share button highlight on trips list cards
             await renderTripsView();
-            toast(cb.checked ? 'Sharing enabled' : 'Sharing disabled', 'ok');
+            toast(cb.checked ? t('share.enabled') : t('share.disabled'), 'ok');
           } catch (e) { toast(e.message, 'err'); cb.checked = !cb.checked; }
         });
         return cb;
       })(),
-      h('span', {}, 'Allow anyone with the link to view this trip (read-only)'),
+      h('span', {}, t('share.enable')),
     ]),
   ]);
 
@@ -366,22 +385,22 @@ export function openShareModal(trip) {
   const copyBtn = h('button', {
     class: 'btn btn-secondary btn-sm', html: icon('share') + ' Copy',
     onclick: async () => {
-      try { await navigator.clipboard.writeText(urlInput.value); toast('Link copied to clipboard', 'ok'); }
-      catch (_) { urlInput.select(); toast('Copy failed — select and copy manually', 'warn'); }
+      try { await navigator.clipboard.writeText(urlInput.value); toast(t('share.copied'), 'ok'); }
+      catch (_) { urlInput.select(); toast(t('share.copyFailed'), 'warn'); }
     },
   });
   const linkWrap = h('div', { style: { display: isShared ? '' : 'none' } }, [
-    h('p', { class: 'muted small', style: { marginBottom: '6px' } }, 'Share this link:'),
+    h('p', { class: 'muted small', style: { marginBottom: '6px' } }, t('share.linkLabel')),
     h('div', { style: { display: 'flex', gap: '8px' } }, [urlInput, copyBtn]),
-    h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'The link works without an account. Uncheck above to revoke access.'),
+    h('p', { class: 'muted small', style: { marginTop: '8px' } }, t('share.linkHint')),
   ]);
   body.append(linkWrap);
 
   modal({
-    title: `Share "${trip.name}"`,
+    title: t('share.modalTitle', trip.name),
     body,
     footer: [
-      { label: 'Done', variant: 'primary', onClick: ({ close }) => close() },
+      { label: t('share.done'), variant: 'primary', onClick: ({ close }) => close() },
     ],
   });
 }

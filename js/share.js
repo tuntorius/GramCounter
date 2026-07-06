@@ -6,27 +6,30 @@
 // =====================================================================
 
 import { db, initClient } from './db.js';
-import { h, clear, fmtGrams, fmtDateRange, tintClass, icon } from './ui.js';
+import { h, clear, fmtGrams, fmtDateRange, tintClass, icon, t } from './ui.js';
 import { CHART_COLORS } from './config.js';
+import { initLocale, applyTranslations } from './i18n.js';
 
 let shareChart = null;
 
 /** Entry point — called from app.js boot when ?trip= is present. */
 export async function loadShareView(tripId) {
+  initLocale();
+  applyTranslations();
   initClient(); // creates a Supabase client (no auth needed for the RPC)
   showShareScreen();
-  setLoadState('Loading trip…');
+  setLoadState(t('share.loading'));
 
   let data;
   try {
     data = await db.getSharedTrip(tripId);
   } catch (e) {
-    setErrorState(e.message || 'Could not load the trip.');
+    setErrorState(e.message || t('share.loadError'));
     return;
   }
 
   if (!data) {
-    setErrorState('This trip is not shared, or the link is incorrect.');
+    setErrorState(t('share.notShared'));
     return;
   }
 
@@ -51,7 +54,7 @@ function setErrorState(msg) {
   const main = document.getElementById('share-main');
   clear(main);
   main.append(h('div', { class: 'empty-state' }, [
-    h('h3', {}, 'Trip unavailable'),
+    h('h3', {}, t('share.unavailable')),
     h('p', { class: 'muted' }, msg),
   ]));
 }
@@ -99,10 +102,10 @@ function renderShareTrip(data) {
     h('div', { class: 'trip-editor-grid share-grid' }, [
       h('div', { class: 'trip-detail share-detail' }, [
         h('div', { class: 'stats-card' }, [
-          h('div', { class: 'stats-card-head' }, [h('h3', {}, 'Trip statistics')]),
+          h('div', { class: 'stats-card-head' }, [h('h3', {}, t('stats.title'))]),
           h('div', { class: 'stats-grid' }, [
             h('div', { class: 'stats-chart-wrap' }, [
-              h('canvas', { id: 'share-chart', width: '260', height: '260' }),
+              h('canvas', { id: 'share-chart' }),
               h('div', { class: 'chart-center', id: 'share-chart-center' }),
             ]),
             h('div', { class: 'stats-side' }, [
@@ -113,7 +116,7 @@ function renderShareTrip(data) {
         ]),
         h('div', { class: 'trip-pane-card' }, [
           h('div', { class: 'pane-head' }, [
-            h('h3', {}, 'Packing list'),
+            h('h3', {}, t('te.packingList')),
             h('span', { class: 'muted small', id: 'share-items-count' }),
           ]),
           h('div', { id: 'share-items-list', class: 'trip-items-list' }),
@@ -160,18 +163,18 @@ function renderShareStats(tripItems, categories) {
   const summary = document.getElementById('share-stats-summary');
   clear(summary);
   summary.append(
-    ssRow('Total weight', s.total),
-    ssRow('Base weight', s.base, true),
-    ssRow('Consumable', s.consumable),
-    ssRow('Worn', s.worn),
+    ssRow(t('stats.total'), s.total),
+    ssRow(t('stats.base'), s.base, true),
+    ssRow(t('stats.consumable'), s.consumable),
+    ssRow(t('stats.worn'), s.worn),
   );
 
   // category list
   const catList = document.getElementById('share-stats-cat-list');
   clear(catList);
-  catList.append(h('div', { class: 'scl-head' }, 'Weight by category'));
+  catList.append(h('div', { class: 'scl-head' }, t('stats.byCat')));
   if (!s.cats.length) {
-    catList.append(h('p', { class: 'muted small' }, 'No items yet.'));
+    catList.append(h('p', { class: 'muted small' }, t('stats.noItems')));
   } else {
     for (const c of s.cats) {
       const pct = s.total > 0 ? Math.round((c.weight / s.total) * 100) : 0;
@@ -188,14 +191,14 @@ function renderShareStats(tripItems, categories) {
   const canvas = document.getElementById('share-chart');
   const center = document.getElementById('share-chart-center');
   clear(center);
-  center.append(h('div', { class: 'cc-label' }, 'Total'), h('div', { class: 'cc-value' }, fmtGrams(s.total)));
+  center.append(h('div', { class: 'cc-label' }, t('stats.total')), h('div', { class: 'cc-value' }, fmtGrams(s.total)));
 
   if (shareChart) { shareChart.destroy(); shareChart = null; }
   if (!s.cats.length) {
     shareChart = new Chart(canvas, {
       type: 'doughnut',
       data: { datasets: [{ data: [1], backgroundColor: ['#eef0f3'], borderWidth: 0 }] },
-      options: { cutout: '68%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, responsive: false, animation: false },
+      options: { cutout: '68%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, responsive: true, maintainAspectRatio: false, animation: false },
     });
     return;
   }
@@ -210,7 +213,7 @@ function renderShareStats(tripItems, categories) {
       }],
     },
     options: {
-      cutout: '68%', responsive: false, animation: false,
+      cutout: '68%', responsive: true, maintainAspectRatio: false, animation: false,
       animations: { colors: false, numbers: false },
       plugins: {
         legend: { display: false },
@@ -243,7 +246,7 @@ function renderShareItems(tripItems, categories) {
 
   if (!tripItems.length) {
     list.append(h('div', { class: 'empty-state', style: { padding: '20px' } }, [
-      h('p', { class: 'muted' }, 'This trip has no items yet.'),
+      h('p', { class: 'muted' }, t('share.noItems')),
     ]));
     document.getElementById('share-items-count').textContent = '';
     return;
@@ -283,7 +286,7 @@ function renderShareItems(tripItems, categories) {
   }
 
   document.getElementById('share-items-count').textContent =
-    `${tripItems.length} item${tripItems.length === 1 ? '' : 's'}`;
+    t('te.itemCount', tripItems.length);
 }
 
 function buildShareRow(ti) {
@@ -297,10 +300,10 @@ function buildShareRow(ti) {
   const nameWrap = h('div', { class: 'ti-name' }, [h('span', { class: 'ti-label' }, item.name)]);
   if (item.description) nameWrap.append(h('span', { class: 'ti-desc' }, item.description));
 
-  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? 'Consumable' : '' }, item.consumable ? '🍴' : '');
-  const wornInd = h('div', { class: 'ti-toggle' + (ti.worn ? ' active worn' : ''), title: ti.worn ? 'Worn' : 'Not worn', html: icon('worn') });
-  const packedInd = h('div', { class: 'ti-toggle' + (ti.packed ? ' active' : ''), title: ti.packed ? 'Packed' : 'Not packed', html: icon('pack') });
-  const qty = h('span', { class: 'ti-qty-readonly', title: 'Quantity' }, String(ti.quantity ?? 1));
+  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? t('item.consumable') : '' }, item.consumable ? '🍴' : '');
+  const wornInd = h('div', { class: 'ti-toggle' + (ti.worn ? ' active worn' : ''), title: ti.worn ? t('ti.worn') : t('ti.notWorn'), html: icon('worn') });
+  const packedInd = h('div', { class: 'ti-toggle' + (ti.packed ? ' active' : ''), title: ti.packed ? t('ti.packed') : t('ti.notPacked'), html: icon('pack') });
+  const qty = h('span', { class: 'ti-qty-readonly', title: t('ti.quantity') }, String(ti.quantity ?? 1));
   const weight = h('span', { class: 'ti-weight' }, fmtGrams((ti.quantity || 0) * (Number(item.weight_g) || 0)));
   const spacer = h('span', { style: { width: '28px' } });
 

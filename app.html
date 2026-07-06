@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GramCounter — Bikepacking Luggage Planner</title>
   <meta name="description" content="Plan and weigh your bikepacking & touring luggage, gram by gram." />
-  <link rel="icon" href="./logo.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/css/styles.css" />
   <!-- Supabase JS client (native, no framework) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <!-- Chart.js for the donut chart -->
@@ -24,23 +24,23 @@
           </div>
           <div>
             <h1 class="brand-name">GramCounter</h1>
-            <p class="brand-tag">Sign in to your gear locker</p>
+            <p class="brand-tag" data-i18n="auth.signinTo">Sign in to your gear locker</p>
           </div>
         </div>
         <form id="login-form" autocomplete="on">
           <label class="field">
-            <span>Email</span>
+            <span data-i18n="auth.email">Email</span>
             <input type="email" id="login-email" name="email" placeholder="you@example.com" autocomplete="username" required />
           </label>
           <label class="field">
-            <span>Password</span>
+            <span data-i18n="auth.password">Password</span>
             <input type="password" id="login-password" name="password" placeholder="••••••••" autocomplete="current-password" required />
           </label>
           <label class="check-row">
             <input type="checkbox" id="login-remember" checked />
-            <span>Remember me on this device</span>
+            <span data-i18n="auth.remember">Remember me on this device</span>
           </label>
-          <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+          <button type="submit" class="btn btn-primary btn-block" data-i18n="auth.signin">Sign in</button>
         </form>
       </div>
     </section>
@@ -56,13 +56,14 @@
             <span class="brand-name">GramCounter</span>
           </div>
           <nav class="main-nav" aria-label="Primary">
-            <button class="nav-btn" data-view="inventory">Inventory</button>
-            <button class="nav-btn" data-view="trips">Trips</button>
-            <button class="nav-btn" data-view="retired">Retired</button>
+            <button class="nav-btn" data-view="inventory" data-i18n="nav.inventory">Inventory</button>
+            <button class="nav-btn" data-view="trips" data-i18n="nav.trips">Trips</button>
+            <button class="nav-btn" data-view="retired" data-i18n="nav.retired">Retired</button>
           </nav>
           <div class="header-right">
             <span class="user-email" id="user-email"></span>
-            <button class="btn btn-ghost btn-sm" id="logout-btn" title="Sign out">Sign out</button>
+            <button class="btn btn-ghost btn-sm" id="locale-btn" title="Language">EN</button>
+            <button class="btn btn-ghost btn-sm" id="logout-btn" data-i18n="auth.signOut" data-i18n-title="auth.signOut">Sign out</button>
           </div>
         </div>
       </header>
@@ -73,22 +74,22 @@
         <section id="view-inventory" class="view">
           <div class="view-head">
             <div>
-              <h2 class="view-title">Inventory</h2>
-              <p class="view-sub" id="inventory-sub">Your full gear locker</p>
+              <h2 class="view-title" data-i18n="inv.title">Inventory</h2>
+              <p class="view-sub" id="inventory-sub" data-i18n="inv.sub">Your full gear locker</p>
             </div>
-            <button class="btn btn-primary" id="add-item-btn">+ Add item</button>
+            <button class="btn btn-primary" id="add-item-btn" data-i18n="inv.addItem">+ Add item</button>
           </div>
 
           <div class="panel">
             <div class="panel-head">
-              <h3>Categories</h3>
-              <span class="muted small">Deleting a category moves its items to Uncategorized.</span>
+              <h3 data-i18n="inv.categories">Categories</h3>
+              <span class="muted small" data-i18n="inv.catDeleteHint">Deleting a category moves its items to Uncategorized.</span>
             </div>
             <div class="cat-manager">
               <div class="cat-chips" id="cat-chips"></div>
               <form class="cat-add" id="cat-add-form">
-                <input type="text" id="cat-add-input" placeholder="New category name…" maxlength="40" />
-                <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+                <input type="text" id="cat-add-input" data-i18n-ph="inv.catPlaceholder" placeholder="New category name…" maxlength="40" />
+                <button type="submit" class="btn btn-secondary btn-sm" data-i18n="inv.add">Add</button>
               </form>
             </div>
           </div>
@@ -100,10 +101,10 @@
         <section id="view-trips" class="view" hidden>
           <div class="view-head">
             <div>
-              <h2 class="view-title">Trips</h2>
-              <p class="view-sub">Plan, weigh and pack your adventures</p>
+              <h2 class="view-title" data-i18n="trips.title">Trips</h2>
+              <p class="view-sub" data-i18n="trips.sub">Plan, weigh and pack your adventures</p>
             </div>
-            <button class="btn btn-primary" id="add-trip-btn">+ New trip</button>
+            <button class="btn btn-primary" id="add-trip-btn" data-i18n="trips.new">+ New trip</button>
           </div>
           <div id="trips-list" class="trips-list"></div>
         </section>
@@ -111,15 +112,15 @@
         <!-- ---------- Trip editor view ---------- -->
         <section id="view-trip-editor" class="view" hidden>
           <div class="trip-editor-head">
-            <button class="btn btn-ghost btn-sm" id="trip-back">← Trips</button>
+            <button class="btn btn-ghost btn-sm" id="trip-back" data-i18n="trips.back">← Trips</button>
             <div class="trip-title-block">
               <h2 class="view-title" id="trip-editor-name">Trip</h2>
               <p class="view-sub" id="trip-editor-dates"></p>
             </div>
             <div class="trip-head-actions">
-              <button class="btn btn-ghost btn-sm" id="trip-share-btn">Share</button>
-              <button class="btn btn-ghost btn-sm" id="trip-edit-btn">Edit details</button>
-              <button class="btn btn-danger-ghost btn-sm" id="trip-delete-btn">Delete trip</button>
+              <button class="btn btn-ghost btn-sm" id="trip-share-btn" data-i18n="trips.share">Share</button>
+              <button class="btn btn-ghost btn-sm" id="trip-edit-btn" data-i18n="trips.editDetails">Edit details</button>
+              <button class="btn btn-danger-ghost btn-sm" id="trip-delete-btn" data-i18n="trips.deleteTrip">Delete trip</button>
             </div>
           </div>
 
@@ -127,10 +128,10 @@
             <!-- Left: global inventory (drag sources) -->
             <div class="trip-inventory">
               <div class="pane-head">
-                <h3>Inventory</h3>
-                <button class="btn btn-secondary btn-sm" id="trip-add-item-btn">+ New item</button>
+                <h3 data-i18n="te.inventory">Inventory</h3>
+                <button class="btn btn-secondary btn-sm" id="trip-add-item-btn" data-i18n="te.newItem">+ New item</button>
               </div>
-              <p class="muted small pane-hint">Drag items into your trip on the right.</p>
+              <p class="muted small pane-hint" data-i18n="te.dragHint">Drag items into your trip on the right.</p>
               <div id="trip-inventory-list" class="inventory-list compact"></div>
             </div>
 
@@ -139,7 +140,7 @@
               <!-- detailed statistics (on top) -->
               <div class="stats-card" id="trip-stats-card">
                 <div class="stats-card-head">
-                  <h3>Trip statistics</h3>
+                  <h3 data-i18n="stats.title">Trip statistics</h3>
                 </div>
                 <div class="stats-grid">
                   <div class="stats-chart-wrap">
@@ -155,7 +156,7 @@
 
               <div class="trip-pane-card">
                 <div class="pane-head">
-                  <h3>Packing list</h3>
+                  <h3 data-i18n="te.packingList">Packing list</h3>
                   <span class="muted small" id="trip-items-count"></span>
                 </div>
                 <div id="trip-items-list" class="trip-items-list"></div>
@@ -168,8 +169,8 @@
         <section id="view-retired" class="view" hidden>
           <div class="view-head">
             <div>
-              <h2 class="view-title">Retired</h2>
-              <p class="view-sub">Gear you've set aside but want to keep on record</p>
+              <h2 class="view-title" data-i18n="retired.title">Retired</h2>
+              <p class="view-sub" data-i18n="retired.sub">Gear you've set aside but want to keep on record</p>
             </div>
           </div>
           <div id="retired-list" class="inventory-list"></div>
@@ -179,8 +180,8 @@
 
       <footer class="app-footer">
         <div class="footer-inner">
-          <span>GramCounter · gram by gram</span>
-          <span class="muted small" id="footer-status">Ready</span>
+          <span data-i18n="footer.tagline">GramCounter · gram by gram</span>
+          <span class="muted small" id="footer-status" data-i18n="common.ready">Ready</span>
         </div>
       </footer>
     </section>
@@ -195,7 +196,7 @@
             </div>
             <span class="brand-name">GramCounter</span>
           </div>
-          <span class="muted small" id="share-tag">Shared trip</span>
+          <span class="muted small" id="share-tag" data-i18n="share.tag">Shared trip</span>
         </div>
       </header>
 
@@ -250,6 +251,6 @@
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
   <!-- App entry (ES module) -->
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="/js/app.js"></script>
 </body>
 </html>

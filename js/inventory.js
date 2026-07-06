@@ -7,7 +7,7 @@ import { db } from './db.js';
 import { storage } from './config.js';
 import {
   h, clear, toast, modal, confirm, navigate,
-  fmtGrams, tintClass, colorSwatches, icon,
+  fmtGrams, tintClass, colorSwatches, icon, t,
 } from './ui.js';
 import { draggable, dropzone, getDrag, rowUnderPointer, clearIndicators } from './dragdrop.js';
 
@@ -30,7 +30,7 @@ export async function loadInventory() {
 // ---------------- Item row (shared) ----------------
 /**
  * Build an item row.
- * opts: { draggable, dragHandle, onEdit, onRetire, dragPayload }
+ * opts: { draggable, dragHandle, onEdit, onRetire, onAdd, dragPayload }
  */
 export function buildItemRow(item, opts = {}) {
   const row = h('div', {
@@ -47,16 +47,17 @@ export function buildItemRow(item, opts = {}) {
   ]);
 
   // Consumable marker (🍴) — always rendered to keep grid alignment.
-  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? 'Consumable' : '' }, item.consumable ? '🍴' : '');
+  const consumable = h('span', { class: 'consumable-mark', title: item.consumable ? t('item.consumable') : '' }, item.consumable ? '🍴' : '');
   const weight = h('span', { class: 'item-weight' }, fmtGrams(item.weight_g));
 
   const actions = h('div', { class: 'item-actions' });
-  if (opts.onEdit) actions.append(h('button', { class: 'btn btn-ghost btn-icon', title: 'Edit', html: icon('edit'), onclick: () => opts.onEdit(item) }));
-  if (opts.onRetire) actions.append(h('button', { class: 'btn btn-ghost btn-icon', title: 'Retire', html: icon('archive'), onclick: () => opts.onRetire(item) }));
+  if (opts.onAdd) actions.append(h('button', { class: 'btn btn-icon item-add-btn', title: t('act.addToTrip'), html: icon('plus'), onclick: (e) => { e.stopPropagation(); opts.onAdd(item); } }));
+  if (opts.onEdit) actions.append(h('button', { class: 'btn btn-ghost btn-icon', title: t('act.edit'), html: icon('edit'), onclick: () => opts.onEdit(item) }));
+  if (opts.onRetire) actions.append(h('button', { class: 'btn btn-ghost btn-icon', title: t('act.retire'), html: icon('archive'), onclick: () => opts.onRetire(item) }));
 
   let handle = null;
   if (opts.dragHandle) {
-    handle = h('div', { class: 'drag-handle', html: icon('drag'), title: 'Drag to reorder' });
+    handle = h('div', { class: 'drag-handle', html: icon('drag'), title: t('ti.dragReorder') });
     row.append(handle);
   }
   row.append(main, consumable, weight, actions);
@@ -80,15 +81,15 @@ function renderCategoryChips() {
     const chip = h('div', { class: 'cat-chip' }, [
       h('span', {}, c.name),
       h('span', { class: 'count' }, String(counts[c.id] || 0)),
-      h('button', { title: 'Rename category', html: icon('edit'), onclick: () => renameCategory(c) }),
-      h('button', { title: 'Delete category', html: icon('close'), onclick: () => deleteCategory(c) }),
+      h('button', { title: t('cat.rename'), html: icon('edit'), onclick: () => renameCategory(c) }),
+      h('button', { title: t('cat.delete'), html: icon('close'), onclick: () => deleteCategory(c) }),
     ]);
     wrap.append(chip);
   }
   // Uncategorized count chip (not deletable)
   if (counts.uncat) {
     wrap.append(h('div', { class: 'cat-chip' }, [
-      h('span', {}, 'Uncategorized'),
+      h('span', {}, t('inv.uncategorized')),
       h('span', { class: 'count' }, String(counts.uncat)),
     ]));
   }
@@ -96,15 +97,15 @@ function renderCategoryChips() {
 
 async function deleteCategory(cat) {
   const yes = await confirm(
-    `Delete the "${cat.name}" category? Its items will move to Uncategorized.`,
-    { title: 'Delete category', danger: true, okLabel: 'Delete' },
+    t('cat.deleteConfirm', cat.name),
+    { title: t('cat.delete'), danger: true, okLabel: t('common.delete') },
   );
   if (!yes) return;
   try {
     await db.deleteCategory(cat.id);
     await loadInventory();
     renderInventoryView();
-    toast('Category deleted', 'ok');
+    toast(t('inv.catDeleted'), 'ok');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -113,22 +114,22 @@ async function renameCategory(cat) {
   let m;
   const submit = async ({ close }) => {
     const name = input.value.trim();
-    if (!name) { toast('Name is required', 'warn'); return; }
+    if (!name) { toast(t('cat.nameRequired'), 'warn'); return; }
     if (name === cat.name) { close(); return; }
     try {
       await db.renameCategory(cat.id, name);
       await loadInventory();
       renderInventoryView();
       close();
-      toast('Category renamed', 'ok');
+      toast(t('inv.catRenamed'), 'ok');
     } catch (e) { toast(e.message, 'err'); }
   };
   m = modal({
-    title: 'Rename category',
-    body: h('div', {}, [h('p', { class: 'muted', style: { marginBottom: '10px' } }, `Rename "${cat.name}" to:`), input]),
+    title: t('cat.rename'),
+    body: h('div', {}, [h('p', { class: 'muted', style: { marginBottom: '10px' } }, t('cat.renameTo', cat.name)), input]),
     footer: [
-      { label: 'Cancel', variant: 'ghost', onClick: ({ close }) => close() },
-      { label: 'Save', variant: 'primary', onClick: submit },
+      { label: t('common.cancel'), variant: 'ghost', onClick: ({ close }) => close() },
+      { label: t('common.save'), variant: 'primary', onClick: submit },
     ],
   });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit({ close: m.close }); } });
@@ -153,14 +154,14 @@ export function renderInventoryView() {
   const renderGroup = (name, items, categoryId = null) => {
     const total = items.reduce((s, i) => s + (Number(i.weight_g) || 0), 0);
     const addBtn = h('button', {
-      class: 'btn btn-primary btn-sm cat-add-btn', title: 'Add item to this category',
+      class: 'btn btn-primary btn-sm cat-add-btn', title: t('act.add'),
       html: icon('plus'), onclick: () => openItemForm({ onSaved: renderInventoryView, categoryId }),
     });
     const group = h('div', { class: 'cat-group' }, [
       h('div', { class: 'cat-group-head' }, [
         h('h4', {}, [h('span', {}, name)]),
         h('div', { class: 'cat-group-head-right' }, [
-          h('span', { class: 'cat-meta' }, `${items.length} item${items.length === 1 ? '' : 's'} · ${fmtGrams(total)}`),
+          h('span', { class: 'cat-meta' }, `${items.length} · ${fmtGrams(total)}`),
           addBtn,
         ]),
       ]),
@@ -183,16 +184,16 @@ export function renderInventoryView() {
     if (items.length) frag.push(renderGroup(c.name, items, c.id));
   }
   const uncat = groups.get('uncat') || [];
-  if (uncat.length) frag.push(renderGroup('Uncategorized', uncat, null));
+  if (uncat.length) frag.push(renderGroup(t('inv.uncategorized'), uncat, null));
 
   if (!frag.length) {
-    list.append(emptyState('Your inventory is empty', 'Add your first piece of gear to start weighing your kit.'));
+    list.append(emptyState(t('inv.empty.title'), t('inv.empty.sub')));
   } else {
     list.append(...frag);
   }
 
   document.getElementById('inventory-sub').textContent =
-    `${state.items.length} item${state.items.length === 1 ? '' : 's'} · ${fmtGrams(state.items.reduce((s, i) => s + (Number(i.weight_g) || 0), 0))} total`;
+    t('inv.items', state.items.length, fmtGrams(state.items.reduce((s, i) => s + (Number(i.weight_g) || 0), 0)));
 
   if (!inventoryDropWired) {
     wireInventoryDropZone();
@@ -321,26 +322,26 @@ export async function renderRetiredView() {
   try { retired = await db.getItems({ includeRetired: true }); } catch (e) { toast(e.message, 'err'); return; }
   retired = retired.filter(i => i.retired);
   if (!retired.length) {
-    list.append(emptyState('No retired items', 'Retired gear will show up here. Retiring hides an item from your inventory without deleting it.'));
+    list.append(emptyState(t('retired.empty.title'), t('retired.empty.sub')));
     return;
   }
   const group = h('div', { class: 'cat-group' }, [
     h('div', { class: 'cat-group-head' }, [
-      h('h4', {}, 'Retired gear'),
-      h('span', { class: 'cat-meta' }, `${retired.length} item${retired.length === 1 ? '' : 's'}`),
+      h('h4', {}, t('retired.gear')),
+      h('span', { class: 'cat-meta' }, `${retired.length}`),
     ]),
     h('div', { class: 'cat-group-body' },
       retired.map(it => {
         const cat = state.categories.find(c => c.id === it.category_id);
         const row = h('div', { class: 'item-row ' + tintClass(it.color) }, [
           h('div', { class: 'item-main' }, [
-            h('div', { class: 'item-name' }, [h('span', {}, it.name), h('span', { class: 'badge badge-retired' }, 'Retired')]),
-            h('div', { class: 'item-desc' }, [cat ? cat.name : 'Uncategorized']),
+            h('div', { class: 'item-name' }, [h('span', {}, it.name), h('span', { class: 'badge badge-retired' }, t('nav.retired'))]),
+            h('div', { class: 'item-desc' }, [cat ? cat.name : t('inv.uncategorized')]),
           ]),
           h('span', { class: 'item-weight' }, fmtGrams(it.weight_g)),
           h('div', { class: 'item-actions' }, [
-            h('button', { class: 'btn btn-ghost btn-icon', title: 'Restore', html: icon('restore'), onclick: () => unretireItem(it) }),
-            h('button', { class: 'btn btn-ghost btn-icon', title: 'Delete forever', html: icon('trash'), onclick: () => deleteItemForever(it) }),
+            h('button', { class: 'btn btn-ghost btn-icon', title: t('act.restore'), html: icon('restore'), onclick: () => unretireItem(it) }),
+            h('button', { class: 'btn btn-ghost btn-icon', title: t('act.deleteForever'), html: icon('trash'), onclick: () => deleteItemForever(it) }),
           ]),
         ]);
         return row;
@@ -352,14 +353,14 @@ export async function renderRetiredView() {
 
 async function deleteItemForever(item) {
   const yes = await confirm(
-    `Permanently delete "${item.name}"? This cannot be undone.`,
-    { title: 'Delete forever', danger: true, okLabel: 'Delete' },
+    t('cat.deleteConfirm', item.name),
+    { title: t('act.deleteForever'), danger: true, okLabel: t('common.delete') },
   );
   if (!yes) return;
   try {
     await db.deleteItem(item.id);
     await renderRetiredView();
-    toast('Item deleted', 'ok');
+    toast(t('retired.deleted'), 'ok');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -369,14 +370,14 @@ export function openItemForm({ item = null, onSaved, categoryId = null } = {}) {
   const form = h('form', { id: 'item-form', autocomplete: 'off' });
 
   form.append(
-    label('Name', h('input', { type: 'text', name: 'name', required: true, value: item?.name || '', placeholder: 'e.g. Tent, Sleeping bag, Stove', maxlength: 80 })),
-    label('Description', h('textarea', { name: 'description', rows: 2, maxlength: 200, placeholder: 'Optional notes' }, item?.description || '')),
+    label(t('item.name'), h('input', { type: 'text', name: 'name', required: true, value: item?.name || '', placeholder: t('item.namePh'), maxlength: 80 })),
+    label(t('item.description'), h('textarea', { name: 'description', rows: 2, maxlength: 200, placeholder: t('item.descPh') }, item?.description || '')),
   );
 
   // weight + category side by side. Weight is entered in kg (DB stores grams).
   const weightInput = h('input', { type: 'number', name: 'weight_kg', required: true, min: 0, step: 0.001, value: item ? String((Number(item.weight_g) / 1000)) : '', placeholder: '0.000' });
   const catSelect = h('select', { name: 'category_id' });
-  catSelect.append(h('option', { value: '' }, 'Uncategorized'));
+  catSelect.append(h('option', { value: '' }, t('inv.uncategorized')));
   // Preselected category (from the per-category "+" button) takes effect
   // only when creating a new item, not when editing.
   const preselect = !isEdit ? categoryId : null;
@@ -387,19 +388,19 @@ export function openItemForm({ item = null, onSaved, categoryId = null } = {}) {
     catSelect.append(o);
   }
   const row = h('div', { class: 'modal-row' }, [
-    label('Weight (kg)', weightInput),
-    label('Category', catSelect),
+    label(t('item.weightKg'), weightInput),
+    label(t('item.category'), catSelect),
   ]);
   form.append(row);
 
   // consumable
   const consumCheck = h('input', { type: 'checkbox', name: 'consumable', id: 'it-cons' });
   if (item?.consumable) consumCheck.checked = true;
-  form.append(h('label', { class: 'check-row' }, [consumCheck, h('span', {}, 'Consumable (food, fuel, soap — counted separately in base weight)')]));
+  form.append(h('label', { class: 'check-row' }, [consumCheck, h('span', {}, t('item.consumable'))]));
 
   // color
   const swatches = colorSwatches(item?.color || 'none');
-  const colorField = h('div', { class: 'field' }, [h('span', { style: { display: 'block', fontSize: '13px', fontWeight: '600', marginBottom: '6px', color: 'var(--ink-2)' } }, 'Row color'), swatches]);
+  const colorField = h('div', { class: 'field' }, [h('span', { style: { display: 'block', fontSize: '13px', fontWeight: '600', marginBottom: '6px', color: 'var(--ink-2)' } }, t('item.color')), swatches]);
   form.append(colorField);
   let chosenColor = item?.color || 'none';
   swatches.addEventListener('click', (e) => {
@@ -414,8 +415,8 @@ export function openItemForm({ item = null, onSaved, categoryId = null } = {}) {
     const fd = new FormData(form);
     const name = (fd.get('name') || '').toString().trim();
     const weightKg = Number(fd.get('weight_kg'));
-    if (!name) { toast('Name is required', 'warn'); return; }
-    if (!(weightKg >= 0)) { toast('Enter a valid weight', 'warn'); return; }
+    if (!name) { toast(t('cat.nameRequired'), 'warn'); return; }
+    if (!(weightKg >= 0)) { toast(t('item.weightRequired'), 'warn'); return; }
     const payload = {
       name,
       description: (fd.get('description') || '').toString(),
@@ -428,17 +429,17 @@ export function openItemForm({ item = null, onSaved, categoryId = null } = {}) {
       const saved = isEdit ? await db.updateItem(item.id, payload) : await db.createItem(payload);
       await loadInventory();
       close();
-      toast(isEdit ? 'Item updated' : 'Item added', 'ok');
+      toast(isEdit ? t('inv.itemUpdated') : t('inv.itemAdded'), 'ok');
       onSaved?.(saved);
     } catch (e) { toast(e.message, 'err'); }
   };
 
   m = modal({
-    title: isEdit ? 'Edit item' : 'Add item',
+    title: isEdit ? t('item.edit') : t('item.add'),
     body: form,
     footer: [
-      { label: 'Cancel', variant: 'ghost', onClick: ({ close }) => close() },
-      { label: isEdit ? 'Save' : 'Add', variant: 'primary', onClick: submit },
+      { label: t('common.cancel'), variant: 'ghost', onClick: ({ close }) => close() },
+      { label: isEdit ? t('common.save') : t('common.add'), variant: 'primary', onClick: submit },
     ],
   });
   // submit on Enter
@@ -456,7 +457,7 @@ function label(text, control) {
  * `excludeItemIds` (optional Set) hides items already in the current trip
  * so the list stays uncluttered.
  */
-export function renderTripInventoryPanel(container, excludeItemIds = null) {
+export function renderTripInventoryPanel(container, excludeItemIds = null, onAdd = null) {
   clear(container);
   const available = excludeItemIds
     ? state.items.filter(it => !excludeItemIds.has(it.id))
@@ -480,6 +481,7 @@ export function renderTripInventoryPanel(container, excludeItemIds = null) {
         items.map(it => buildItemRow(it, {
           draggable: true,
           dragPayload: (i) => ({ kind: 'inventory-item', itemId: i.id, categoryId: i.category_id || null }),
+          onAdd: onAdd || undefined,
         })),
       ),
     ]);
@@ -491,10 +493,10 @@ export function renderTripInventoryPanel(container, excludeItemIds = null) {
     if (items.length) frag.push(renderGroup(c.name, items));
   }
   const uncat = groups.get('uncat') || [];
-  if (uncat.length) frag.push(renderGroup('Uncategorized', uncat));
+  if (uncat.length) frag.push(renderGroup(t('inv.uncategorized'), uncat));
 
   if (!frag.length) {
-    container.append(emptyState('No items', 'Add gear in the Inventory tab first.'));
+    container.append(emptyState(t('inv.empty.title'), t('te.noItems')));
   } else {
     container.append(...frag);
   }

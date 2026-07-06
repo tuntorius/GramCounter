@@ -7,12 +7,13 @@
 import { storage } from './config.js';
 import { initClient, db } from './db.js';
 import { tryAutoLogin, login, logout, currentUser } from './auth.js';
-import { toast, navigate } from './ui.js';
+import { toast, navigate, t } from './ui.js';
 import {
   loadInventory, renderInventoryView, renderRetiredView, openItemForm,
 } from './inventory.js';
 import { renderTripsView, openTripForm } from './trips.js';
 import { loadShareView } from './share.js';
+import { initLocale, applyTranslations, setLocale, getLocale, onLocaleChange, LOCALE_NAMES, getSupportedLocales } from './i18n.js';
 
 // ---------------- Screen switcher ----------------
 function showScreen(name) {
@@ -29,7 +30,20 @@ function setFooter(msg) {
 
 // ---------------- Boot ----------------
 async function boot() {
+  initLocale();
+  applyTranslations();
   wireStaticEvents();
+  wireLocaleSwitcher();
+
+  // Re-render current view when the locale changes so dynamic strings update.
+  onLocaleChange(() => {
+    applyTranslations();
+    // Re-render whatever view is currently visible.
+    if (!document.getElementById('app-screen').hidden) {
+      const active = document.querySelector('.nav-btn.active');
+      if (active) goView(active.dataset.view, true);
+    }
+  });
 
   // Public share route: ?trip=<uuid> — no login required.
   const params = new URLSearchParams(location.search);
@@ -40,7 +54,7 @@ async function boot() {
   }
 
   initClient();
-  setFooter('Signing in…');
+  setFooter(t('auth.signingIn'));
   const user = await tryAutoLogin();
   if (user) {
     await enterApp();
@@ -48,7 +62,7 @@ async function boot() {
     // pre-fill last email
     document.getElementById('login-email').value = storage.getLastEmail();
     showScreen('login-screen');
-    setFooter('Ready');
+    setFooter(t('common.ready'));
   }
 }
 
@@ -56,16 +70,31 @@ async function enterApp() {
   const user = currentUser();
   document.getElementById('user-email').textContent = user?.email || '';
   showScreen('app-screen');
-  setFooter('Loading inventory…');
+  setFooter(t('common.loading'));
   try {
     await loadInventory();
     renderInventoryView();
-    setFooter('Connected');
+    setFooter(t('common.connected'));
   } catch (e) {
     toast(e.message, 'err');
-    setFooter('Error loading data');
+    setFooter(t('common.errorLoadingData'));
   }
   navigate('inventory');
+}
+
+// ---------------- Locale switcher ----------------
+function wireLocaleSwitcher() {
+  const btn = document.getElementById('locale-btn');
+  if (!btn) return;
+  btn.textContent = LOCALE_NAMES[getLocale()] || getLocale();
+  btn.addEventListener('click', () => {
+    // cycle through supported locales
+    const supported = getSupportedLocales();
+    const cur = getLocale();
+    const idx = supported.indexOf(cur);
+    const next = supported[(idx + 1) % supported.length];
+    setLocale(next);
+  });
 }
 
 // ---------------- Static event wiring ----------------
@@ -76,14 +105,14 @@ function wireStaticEvents() {
     const email = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
     const remember = document.getElementById('login-remember').checked;
-    setFooter('Signing in…');
+    setFooter(t('auth.signingIn'));
     try {
       await login(email, password, remember);
       await enterApp();
-      toast('Welcome back!', 'ok');
+      toast(t('auth.welcome'), 'ok');
     } catch (err) {
-      toast(err.message || 'Login failed', 'err');
-      setFooter('Ready');
+      toast(err.message || t('auth.loginFailed'), 'err');
+      setFooter(t('common.ready'));
     }
   });
 
@@ -99,7 +128,7 @@ function wireStaticEvents() {
     document.getElementById('login-email').value = storage.getLastEmail();
     document.getElementById('login-password').value = '';
     showScreen('login-screen');
-    setFooter('Signed out');
+    setFooter(t('auth.signedOut'));
   });
 
   // ---- Inventory: add item + category ----
@@ -115,7 +144,7 @@ function wireStaticEvents() {
       input.value = '';
       await loadInventory();
       renderInventoryView();
-      toast('Category added', 'ok');
+      toast(t('inv.catAdded'), 'ok');
     } catch (err) { toast(err.message, 'err'); }
   });
 
@@ -124,7 +153,7 @@ function wireStaticEvents() {
 }
 
 // ---------------- View router ----------------
-async function goView(view) {
+async function goView(view, isLocaleRefresh = false) {
   if (view === 'inventory') {
     navigate('inventory');
     try { await loadInventory(); renderInventoryView(); } catch (e) { toast(e.message, 'err'); }
