@@ -299,6 +299,8 @@ input, textarea, select { font-family: inherit; font-size: 15px; }
 
 /* ---------- Trips list ---------- */
 .trips-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.trip-group-heading { font-size: 15px; font-weight: 700; color: var(--ink-2); margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.trip-group-heading:first-child { margin-top: 0; }
 .trip-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-sm); padding: 16px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .1s;

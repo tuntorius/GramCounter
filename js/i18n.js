@@ -78,6 +78,7 @@ const STRINGS = {
     'nav.inventory': 'Inventory',
     'nav.trips': 'Trips',
     'nav.retired': 'Retired',
+    'nav.settings': 'Settings',
 
     // inventory view
     'inv.title': 'Inventory',
@@ -246,6 +247,27 @@ const STRINGS = {
 
     // units
     'unit.kg': 'kg',
+
+    // settings
+    'settings.title': 'Settings',
+    'settings.sub': 'Account preferences',
+    'settings.account': 'Account',
+    'settings.signedInAs': 'Signed in as',
+    'settings.changePassword': 'Change password',
+    'settings.currentPassword': 'Current password',
+    'settings.confirmCurrent': 'Confirm current password',
+    'settings.newPassword': 'New password',
+    'settings.passwordHint': 'Minimum 6 characters. Must differ from the current password.',
+    'settings.passwordsDontMatch': 'The two current passwords don\'t match',
+    'settings.passwordTooShort': 'New password must be at least 6 characters',
+    'settings.passwordSameAsOld': 'New password must be different from the current one',
+    'settings.passwordChanged': 'Password changed',
+
+    // trip groups
+    'trips.future': 'Future trips',
+    'trips.inProgress': 'In progress',
+    'trips.past': 'Past trips',
+    'trips.noDates': 'Without dates',
   },
 
   bg: {
@@ -267,6 +289,7 @@ const STRINGS = {
     'nav.inventory': 'Инвентар',
     'nav.trips': 'Пътувания',
     'nav.retired': 'Архив',
+    'nav.settings': 'Настройки',
 
     // inventory view
     'inv.title': 'Инвентар',
@@ -435,6 +458,27 @@ const STRINGS = {
 
     // units
     'unit.kg': 'кг',
+
+    // settings
+    'settings.title': 'Настройки',
+    'settings.sub': 'Настройки на профила',
+    'settings.account': 'Профил',
+    'settings.signedInAs': 'Влезли сте като',
+    'settings.changePassword': 'Смяна на паролата',
+    'settings.currentPassword': 'Текуща парола',
+    'settings.confirmCurrent': 'Потвърди текуща парола',
+    'settings.newPassword': 'Нова парола',
+    'settings.passwordHint': 'Минимум 6 символа. Трябва да се различава от текущата.',
+    'settings.passwordsDontMatch': 'Двете текущи пароли не съвпадат',
+    'settings.passwordTooShort': 'Новата парола трябва да е поне 6 символа',
+    'settings.passwordSameAsOld': 'Новата парола трябва да се различава от текущата',
+    'settings.passwordChanged': 'Паролата е сменена',
+
+    // trip groups
+    'trips.future': 'Бъдещи пътувания',
+    'trips.inProgress': 'В ход',
+    'trips.past': 'Минали пътувания',
+    'trips.noDates': 'Без дати',
   },
 };
 

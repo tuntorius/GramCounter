@@ -59,3 +59,19 @@ export async function logout() {
   storage.clearCreds();
   _currentUser = null;
 }
+
+/**
+ * Change the current user's password.
+ * Supabase requires the user to be authenticated. Uses updateUser which
+ * changes the password for the logged-in session.
+ */
+export async function changePassword(newPassword) {
+  const c = client();
+  if (!c) throw new Error('Supabase is not configured.');
+  const { data, error } = await c.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+  // Update stored creds so auto-login still works with the new password.
+  const email = _currentUser?.email || storage.getCreds().email;
+  if (email) storage.setCreds(email, newPassword);
+  return data;
+}

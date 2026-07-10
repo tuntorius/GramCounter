@@ -6,6 +6,9 @@
   <title>GramCounter — Bikepacking Luggage Planner</title>
   <meta name="description" content="Plan and weigh your bikepacking & touring luggage, gram by gram." />
   <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#2f6b4f" />
   <link rel="stylesheet" href="./css/styles.css" />
   <!-- Supabase JS client (native, no framework) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -59,6 +62,7 @@
             <button class="nav-btn" data-view="inventory" data-i18n="nav.inventory">Inventory</button>
             <button class="nav-btn" data-view="trips" data-i18n="nav.trips">Trips</button>
             <button class="nav-btn" data-view="retired" data-i18n="nav.retired">Retired</button>
+            <button class="nav-btn" data-view="settings" data-i18n="nav.settings">Settings</button>
           </nav>
           <div class="header-right">
             <span class="user-email" id="user-email"></span>
@@ -175,6 +179,22 @@
             </div>
           </div>
           <div id="retired-list" class="inventory-list"></div>
+        </section>
+
+        <!-- ---------- Settings view ---------- -->
+        <section id="view-settings" class="view" hidden>
+          <div class="view-head">
+            <div>
+              <h2 class="view-title" data-i18n="settings.title">Settings</h2>
+              <p class="view-sub" data-i18n="settings.sub">Account preferences</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3 data-i18n="settings.account">Account</h3></div>
+            <p class="muted" data-i18n="settings.signedInAs">Signed in as</p>
+            <p class="muted small" style="margin-bottom:14px" id="settings-email"></p>
+            <button class="btn btn-secondary" id="change-password-btn" data-i18n="settings.changePassword">Change password</button>
+          </div>
         </section>
 
       </main>

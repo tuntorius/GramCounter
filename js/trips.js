@@ -32,40 +32,80 @@ export async function renderTripsView() {
     return;
   }
 
-  // fetch trip item counts/weights in parallel
-  const cards = await Promise.all(trips.map(async (trip) => {
-    let items = [];
-    try { items = await db.getTripItems(trip.id); } catch (_) {}
-    const total = items.reduce((s, ti) => s + (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0), 0);
-    const base = items.reduce((s, ti) => {
-      const w = (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0);
-      return (ti.item?.consumable || ti.worn) ? s : s + w;
-    }, 0);
-    const shareBtn = h('button', {
-      class: 'btn btn-ghost btn-sm trip-card-share',
-      title: t('trips.share'), html: icon('share'),
-      onclick: (e) => { e.stopPropagation(); openShareModal(trip); },
-    });
-    if (trip.shared) shareBtn.classList.add('active');
-    const dupBtn = h('button', {
-      class: 'btn btn-ghost btn-sm trip-card-duplicate',
-      title: t('trips.duplicate'), html: icon('copy'),
-      onclick: (e) => { e.stopPropagation(); openTripForm({ trip, duplicate: true }); },
-    });
-    return h('div', { class: 'trip-card', onclick: () => openTripEditor(trip.id) }, [
-      h('div', { class: 'trip-card-top' }, [
-        h('div', { class: 'trip-card-name' }, trip.name),
-        h('div', { class: 'trip-card-actions' }, [dupBtn, shareBtn]),
-      ]),
-      h('div', { class: 'trip-card-dates' }, fmtDateRange(trip.start_date, trip.end_date)),
-      h('div', { class: 'trip-card-stats' }, [
-        h('span', { class: 'stat' }, [h('b', {}, t('trips.items', items.length))]),
-        h('span', { class: 'stat' }, [h('b', {}, t('trips.total', fmtGrams(total)))]),
-        h('span', { class: 'stat' }, [h('b', {}, t('trips.base', fmtGrams(base)))]),
-      ]),
-    ]);
-  }));
-  list.append(...cards);
+  // Build all trip cards (with item stats) in parallel.
+  const cards = await Promise.all(trips.map(buildTripCard));
+
+  // Group trips: future, in progress, past, no dates.
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const groups = { future: [], inProgress: [], past: [], noDates: [] };
+  trips.forEach((trip, i) => {
+    const card = cards[i];
+    if (!trip.start_date && !trip.end_date) { groups.noDates.push(card); return; }
+    const start = trip.start_date ? new Date(trip.start_date + 'T00:00:00') : null;
+    const end = trip.end_date ? new Date(trip.end_date + 'T00:00:00') : null;
+    if (start && end) {
+      // end is inclusive — a trip "ends" at the end of that day
+      const endInclusive = new Date(end); endInclusive.setDate(endInclusive.getDate() + 1);
+      if (today < start) groups.future.push(card);
+      else if (today >= endInclusive) groups.past.push(card);
+      else groups.inProgress.push(card);
+    } else if (start) {
+      if (today < start) groups.future.push(card);
+      else groups.inProgress.push(card);
+    } else if (end) {
+      const endInclusive = new Date(end); endInclusive.setDate(endInclusive.getDate() + 1);
+      if (today >= endInclusive) groups.past.push(card);
+      else groups.inProgress.push(card);
+    }
+  });
+
+  // Render groups in order: future, in progress, past, no dates.
+  const groupOrder = [
+    { key: 'future', label: 'trips.future' },
+    { key: 'inProgress', label: 'trips.inProgress' },
+    { key: 'past', label: 'trips.past' },
+    { key: 'noDates', label: 'trips.noDates' },
+  ];
+  for (const g of groupOrder) {
+    if (!groups[g.key].length) continue;
+    list.append(h('h3', { class: 'trip-group-heading' }, t(g.label)));
+    const grid = h('div', { class: 'trips-list' }, groups[g.key]);
+    list.append(grid);
+  }
+}
+
+/** Build a single trip card with item stats. */
+async function buildTripCard(trip) {
+  let items = [];
+  try { items = await db.getTripItems(trip.id); } catch (_) {}
+  const total = items.reduce((s, ti) => s + (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0), 0);
+  const base = items.reduce((s, ti) => {
+    const w = (ti.quantity || 0) * (Number(ti.item?.weight_g) || 0);
+    return (ti.item?.consumable || ti.worn) ? s : s + w;
+  }, 0);
+  const shareBtn = h('button', {
+    class: 'btn btn-ghost btn-sm trip-card-share',
+    title: t('trips.share'), html: icon('share'),
+    onclick: (e) => { e.stopPropagation(); openShareModal(trip); },
+  });
+  if (trip.shared) shareBtn.classList.add('active');
+  const dupBtn = h('button', {
+    class: 'btn btn-ghost btn-sm trip-card-duplicate',
+    title: t('trips.duplicate'), html: icon('copy'),
+    onclick: (e) => { e.stopPropagation(); openTripForm({ trip, duplicate: true }); },
+  });
+  return h('div', { class: 'trip-card', onclick: () => openTripEditor(trip.id) }, [
+    h('div', { class: 'trip-card-top' }, [
+      h('div', { class: 'trip-card-name' }, trip.name),
+      h('div', { class: 'trip-card-actions' }, [dupBtn, shareBtn]),
+    ]),
+    h('div', { class: 'trip-card-dates' }, fmtDateRange(trip.start_date, trip.end_date)),
+    h('div', { class: 'trip-card-stats' }, [
+      h('span', { class: 'stat' }, [h('b', {}, t('trips.items', items.length))]),
+      h('span', { class: 'stat' }, [h('b', {}, t('trips.total', fmtGrams(total)))]),
+      h('span', { class: 'stat' }, [h('b', {}, t('trips.base', fmtGrams(base)))]),
+    ]),
+  ]);
 }
 
 // ---------------- Trip create / edit modal ----------------
@@ -302,7 +342,19 @@ function refreshCategoryHeader(catKey) {
 }
 async function toggleFlag(ti, flag) {
   ti[flag] = !ti[flag];
-  renderTripItems();
+  // Update the toggle button in-place instead of rebuilding the whole list —
+  // rebuilding causes a scroll-to-top bug in some browsers because the DOM
+  // nodes are replaced while the button has focus.
+  const row = document.querySelector(`.trip-item-row[data-trip-item-id="${ti.id}"]`);
+  if (row) {
+    const toggle = flag === 'worn'
+      ? row.querySelector('.ti-toggle.worn')
+      : [...row.querySelectorAll('.ti-toggle')].find(b => !b.classList.contains('worn'));
+    if (toggle) toggle.classList.toggle('active', ti[flag]);
+  }
+  // Update stats + category header without rebuilding rows.
+  renderStats(tripState.tripItems, invState.categories);
+  refreshCategoryHeader(tripItemCatKey(ti));
   try { await db.updateTripItem(ti.id, { [flag]: ti[flag] }); }
   catch (e) { toast(e.message, 'err'); await reloadTripItems(); }
 }

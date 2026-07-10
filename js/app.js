@@ -6,8 +6,8 @@
 
 import { storage } from './config.js';
 import { initClient, db } from './db.js';
-import { tryAutoLogin, login, logout, currentUser } from './auth.js';
-import { toast, navigate, t } from './ui.js';
+import { tryAutoLogin, login, logout, currentUser, changePassword } from './auth.js';
+import { toast, navigate, t, modal, h } from './ui.js';
 import {
   loadInventory, renderInventoryView, renderRetiredView, openItemForm,
 } from './inventory.js';
@@ -69,6 +69,7 @@ async function boot() {
 async function enterApp() {
   const user = currentUser();
   document.getElementById('user-email').textContent = user?.email || '';
+  document.getElementById('settings-email').textContent = user?.email || '';
   showScreen('app-screen');
   setFooter(t('common.loading'));
   try {
@@ -150,6 +151,58 @@ function wireStaticEvents() {
 
   // ---- Trips: new trip ----
   document.getElementById('add-trip-btn').addEventListener('click', () => openTripForm());
+
+  // ---- Settings: change password ----
+  document.getElementById('change-password-btn').addEventListener('click', openChangePasswordForm);
+}
+
+// ---------------- Change password modal ----------------
+function openChangePasswordForm() {
+  const form = h('form', { id: 'change-pw-form', autocomplete: 'on' });
+  const fieldStyle = { marginBottom: '14px' };
+  // Two "current password" fields + one "new password" field, tagged so
+  // browser password managers detect this as a password change flow.
+  form.append(
+    h('label', { class: 'field', style: fieldStyle }, [
+      h('span', {}, t('settings.currentPassword')),
+      h('input', { type: 'password', name: 'current_password', autocomplete: 'current-password', required: true, style: { width: '100%' } }),
+    ]),
+    h('label', { class: 'field', style: fieldStyle }, [
+      h('span', {}, t('settings.confirmCurrent')),
+      h('input', { type: 'password', name: 'current_password_confirm', autocomplete: 'current-password', required: true, style: { width: '100%' } }),
+    ]),
+    h('label', { class: 'field', style: fieldStyle }, [
+      h('span', {}, t('settings.newPassword')),
+      h('input', { type: 'password', name: 'new_password', autocomplete: 'new-password', required: true, minlength: 6, style: { width: '100%' } }),
+    ]),
+    h('p', { class: 'muted small' }, t('settings.passwordHint')),
+  );
+
+  let m;
+  const submit = async ({ close }) => {
+    const fd = new FormData(form);
+    const curr1 = fd.get('current_password');
+    const curr2 = fd.get('current_password_confirm');
+    const newPw = fd.get('new_password');
+    if (curr1 !== curr2) { toast(t('settings.passwordsDontMatch'), 'warn'); return; }
+    if (newPw.length < 6) { toast(t('settings.passwordTooShort'), 'warn'); return; }
+    if (newPw === curr1) { toast(t('settings.passwordSameAsOld'), 'warn'); return; }
+    try {
+      await changePassword(newPw);
+      close();
+      toast(t('settings.passwordChanged'), 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  m = modal({
+    title: t('settings.changePassword'),
+    body: form,
+    footer: [
+      { label: t('common.cancel'), variant: 'ghost', onClick: ({ close }) => close() },
+      { label: t('settings.changePassword'), variant: 'primary', onClick: submit },
+    ],
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); submit({ close: m.close }); });
+  setTimeout(() => form.querySelector('input[name=current_password]')?.focus(), 50);
 }
 
 // ---------------- View router ----------------
@@ -163,6 +216,9 @@ async function goView(view, isLocaleRefresh = false) {
   } else if (view === 'retired') {
     navigate('retired');
     try { await loadInventory(); await renderRetiredView(); } catch (e) { toast(e.message, 'err'); }
+  } else if (view === 'settings') {
+    navigate('settings');
+    document.getElementById('settings-email').textContent = currentUser()?.email || '';
   }
 }
 
@@ -171,4 +227,11 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', boot);
 } else {
   boot();
+}
+
+// Register the service worker for PWA/offline support.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* ignore */ });
+  });
 }

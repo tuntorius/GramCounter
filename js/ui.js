@@ -125,8 +125,11 @@ export function html(s) { return { __html: s }; }
 export function setHTML(el, s) { el.innerHTML = s; return el; }
 
 // ---------------- Navigation ----------------
-const VIEWS = ['inventory', 'trips', 'trip-editor', 'retired'];
+const VIEWS = ['inventory', 'trips', 'trip-editor', 'retired', 'settings'];
+let _currentView = null;
 export function navigate(view) {
+  const isSameView = view === _currentView;
+  _currentView = view;
   for (const v of VIEWS) {
     const el = document.getElementById('view-' + v);
     if (el) el.hidden = (v !== view);
@@ -136,7 +139,10 @@ export function navigate(view) {
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.view === navTarget);
   });
+  // Only scroll to top when actually switching views, not on re-renders.
+  if (!isSameView) {
   window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  }
 }
 
 // ---------------- Formatting ----------------
